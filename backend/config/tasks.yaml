@@ -1,0 +1,34 @@
+collect_doubts_architecture_task:
+  description: >
+    You are evaluating the architecture of the workspace with ID "{workspace_id}".
+    STEP 1: Use the 'rag_search' tool to search the repository knowledge base for high-level documentation.
+    STEP 2: Use the 'local_list_files' tool with the absolute path "{repo_path}" to discover the project structure.
+    STEP 3: Use the 'local_read_file' tool to inspect crucial structural files.
+    STEP 4: Identify architectural risks, design issues, and structural flaws.
+    CRITICAL: Do not type the workspace ID manually. Copy the exact string provided in the path above.
+  expected_output: >
+    A comprehensive list of architectural risks, doubts, and design issues found in the repository.
+  agent: architect
+
+collect_doubts_implementation_task:
+  description: >
+    Review the repository at "{repo_path}" for workspace "{workspace_id}" and analyze the codebase in detail.
+    STEP 1: Use 'local_list_files' to get all existing code paths.
+    STEP 2: Use 'rag_search' if you need to find where specific business logic is implemented.
+    STEP 3: Combine the base path "{repo_path}" with the relative file paths found and read the source code using 'local_read_file'.
+    STEP 4: Scan line by line for code smells, hardcoded values, or logic bugs.
+    CRITICAL: Do not type the workspace ID manually. Copy the exact string provided in the path above.
+  expected_output: >
+    A detailed list of code smells, technical debt, and implementation bugs found in the source files.
+  agent: developer
+
+collect_doubts_project_task:
+  description: >
+    Review the repository at "{repo_path}" for workspace "{workspace_id}".
+    STEP 1: Use 'local_list_files' and 'local_read_file' to check configuration files and documentation.
+    STEP 2: Perform an external quality validation against modern industry standards.
+    STEP 3: Consolidate your findings with the contexts from previous tasks.
+    CRITICAL: Do not type the workspace ID manually. Copy the exact string provided in the path above.
+  expected_output: >
+    A consolidated list of project-level validation doubts and compliance issues.
+  agent: external_validator

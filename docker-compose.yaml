@@ -1,0 +1,78 @@
+services:
+  backend:
+    build: ./backend
+    container_name: ratemate-backend
+
+    ports:
+      - "8000:8000"
+
+    env_file:
+      - .env
+
+    volumes:
+      - ./uploads:/app/uploads
+      - ./reports:/app/reports
+      - ./workspaces:/app/workspaces
+
+    depends_on:
+      - postgres
+      - chromadb
+
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+
+  postgres:
+    image: postgres:16
+    container_name: ratemate-db
+    restart: unless-stopped
+
+    environment:
+      POSTGRES_DB: ratemate
+      POSTGRES_USER: ratemate
+      POSTGRES_PASSWORD: ratemate
+
+    ports:
+      - "5432:5432"
+
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+
+  #mcp-git:
+   #image: node:20
+    #container_name: mcp-git-server
+    #working_dir: /app
+    #volumes:
+    #  - ./mcp/git:/app
+    #  - ./workspaces:/repos
+    #ports:
+    #  - "3001:3001"
+    #command: >
+    #  sh -c "npm install &&
+    #         npm run start"
+    #environment:
+    #  - MCP_ROOT=/repos
+    #  - PORT=3001
+
+  frontend:
+    container_name: frontend
+    build:
+      context: ./frontend
+    ports:
+      - "5173:5173"
+    volumes:
+      - ./frontend:/app
+      - /app/node_modules
+    depends_on:
+      - backend
+
+  chromadb:
+    container_name: chromadb
+    image: chromadb/chroma:latest
+    ports:
+      - "8001:8000"
+    volumes:
+      - chroma_data:/chroma/chroma
+
+volumes:
+  postgres_data:
+  chroma_data:

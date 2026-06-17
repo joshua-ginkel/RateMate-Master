@@ -1,0 +1,36 @@
+Backend:
+docker compose build
+
+docker compose up -d
+
+docker compose down
+
+Frontend:
+npm run dev
+
+
+API Endpoints
+Repository Management
+
+Clone repository:
+
+POST /api/repository/clone
+
+List repository and uploaded files:
+
+POST /api/repository/files
+Stakeholders
+
+Get available stakeholders:
+
+GET /api/stakeholders
+Driver Integrity Check (DIC)
+
+Start stakeholder simulation:
+
+POST /api/dic/simulate
+Reports
+
+Retrieve generated report:
+
+GET /api/reports/{workspaceId}

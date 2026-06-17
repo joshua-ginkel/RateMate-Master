@@ -1,0 +1,16 @@
+{
+  "workspace_id": "e0a5553b-74f8-4de4-8fa6-697215857ede",
+  "generated_at": "2026-06-17T19:14:13.568638",
+  "results": [
+    {
+      "stakeholder": "developer",
+      "concerns": [
+        {
+          "title": "unparsed_output",
+          "description": "\n\n```json\n{\n  \"properties\": {\n    \"directory\": \"workspaces/e0a5553b-74f8-4de4-8fa6-697215857ede/ repository\"\n  },\n  \"title\": \"ListFilesInput\",\n  \"type\": \"object\",\n  \"additionalProperties\": false\n}\n```\n<StartToolCall>\nlocal__list_files\n</StartToolCall>",
+          "priority": "medium"
+        }
+      ]
+    }
+  ]
+}
