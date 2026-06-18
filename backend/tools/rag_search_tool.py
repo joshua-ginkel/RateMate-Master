@@ -24,12 +24,20 @@ class RagSearchTool(BaseTool):
         query: str
     ) -> str:
 
+        print("=" * 80)
+        print("RAG TOOL CALLED")
+        print("workspace_id:", workspace_id)
+        print("query:", query)
+        print("=" * 80)
         retrieval = RetrievalService()
 
         docs = retrieval.search(
             workspace_id=workspace_id,
             query=query
         )
+        
+        if not docs:
+            return "No relevant documents found in the repository knowledge base."
 
         result = []
 

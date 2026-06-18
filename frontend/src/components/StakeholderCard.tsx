@@ -53,36 +53,6 @@ export default function StakeholderCard({
           }
         />
       )}
-
-      {stakeholder.mode === "simulated" &&
-        stakeholder.simulatedConcerns.length > 0 && (
-          <div className="concerns-list">
-
-            <h5>Simulierte Zweifel</h5>
-
-            {stakeholder.simulatedConcerns.map(
-              (concern, index) => (
-                <div
-                  key={index}
-                  className="concern-card"
-                >
-                  <strong>
-                    {concern.title}
-                  </strong>
-
-                  <p>
-                    {concern.description}
-                  </p>
-
-                  <small>
-                    Priorität: {concern.priority}
-                  </small>
-                </div>
-              )
-            )}
-
-          </div>
-        )}
     </div>
   );
 }

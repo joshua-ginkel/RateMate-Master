@@ -1,15 +1,11 @@
 from langchain_chroma import Chroma
-from langchain_ollama import OllamaEmbeddings
+
+from modelRegistry import get_embeddings
 
 
 class RetrievalService:
 
-    def __init__(self):
-
-        self.embedding_model = OllamaEmbeddings(
-            model="nomic-embed-text",
-            base_url="http://host.docker.internal:11434"
-        )
+    _embeddings = get_embeddings()
 
     def search(
         self,
@@ -17,10 +13,16 @@ class RetrievalService:
         query: str,
         k: int = 10
     ):
+        
+        print("=" * 80)
+        print("RAG SEARCH")
+        print("workspace_id:", workspace_id)
+        print("query:", query)
+        print("=" * 80)
 
         db = Chroma(
             persist_directory=f"workspaces/{workspace_id}/vectorstore",
-            embedding_function=self.embedding_model
+            embedding_function=self._embeddings
         )
 
         return db.similarity_search(
