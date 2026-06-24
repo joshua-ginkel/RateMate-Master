@@ -32,3 +32,28 @@ collect_doubts_project_task:
   expected_output: >
     A consolidated list of project-level validation doubts and compliance issues.
   agent: external_validator
+
+
+task_transform:
+  description: |
+    Analysiere die folgenden Bedenken der Stakeholder:
+    
+    {manual_concerns}
+    {simulated_concerns}
+    
+    Übersetze jedes einzelne Bedenken in ein iSAQB-Szenario-Template. 
+    Fülle alle Felder (driverName, driverId, status, priority, environment, stimulus, response) logisch aus. 
+    Falls im Text keine Metriken genannt werden, leite eine realistische, sinnvolle Annahme für die Beschreibungen ab.
+  expected_output: "Eine strukturierte Liste von vorläufigen Architekturtreibern mit allen geforderten Template-Feldern."
+  agent: transformer_agent
+
+task_judge:
+  description: |
+    Nimm die generierten Szenarios des Transformer-Agents und unterziehe sie einem harten Qualitäts-Review.
+    Prüfe jedes Szenario auf Herz und Nieren:
+    1. Ist die Response-Zeit oder -Bedingung testbar?
+    2. Sind die "Quantification"-Felder sauber befüllt (z.B. 'Previous starts >= 1' oder '< 1s')?
+    
+    Korrigiere unvollständige Felder, entferne doppelte Felder, schärfe die Metriken und liefere das Endergebnis exakt strukturiert aus.
+  expected_output: "Ein perfekt validiertes JSON-Objekt entsprechend der Pydantic-Struktur."
+  agent: judge_agent

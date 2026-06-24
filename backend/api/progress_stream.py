@@ -20,9 +20,7 @@ async def progress_stream(
 
     async def event_generator():
 
-        queue = await progress_service.subscribe(
-            workspace_id
-        )
+        queue = await progress_service.subscribe()
 
         while True:
 

@@ -25,19 +25,18 @@ class RagService:
         }
 
         async def log(msg: str):
-            print(f"[{workspace_id}] {msg}", flush=True)
-            await progress_service.publish(workspace_id, msg)
+            await progress_service.publish(msg)
 
         if not repo_path.exists():
-            await log("ERROR: Repository nicht gefunden")
+            await log("ERROR: Repository not found")
             return
 
-        await log("RAG Vorbereitung gestartet")
+        await log("RAG preparation started")
 
         # -----------------------------
         # 1. FILE INVENTORY
         # -----------------------------
-        await log("Dateiinventar wird erstellt")
+        await log("File inventory being created")
 
         documents = []
 
@@ -56,7 +55,7 @@ class RagService:
             except Exception:
                 continue
 
-        await log(f"{len(documents)} Dateien gefunden")
+        await log(f"{len(documents)} files found")
 
         # -----------------------------
         # 2. CHUNKING
@@ -66,6 +65,8 @@ class RagService:
             chunk_overlap=200
         )
 
+        await log("Start chunking")
+
         chunks = []
         for doc in documents:
             split = splitter.create_documents([doc["text"]])
@@ -73,12 +74,12 @@ class RagService:
                 s.metadata["file_path"] = doc["path"]
             chunks.extend(split)
 
-        await log(f"{len(chunks)} Chunks erstellt")
+        await log(f"{len(chunks)} Chunks created")
 
         # -----------------------------
         # 3. EMBEDDINGS (FHGENIE)
         # -----------------------------
-        await log("Embeddings starten (FhGenie Batch Mode)")
+        await log("Start creating embeddings")
 
         embeddings = await self._embed_in_batches(
             chunks,
@@ -89,7 +90,7 @@ class RagService:
         # -----------------------------
         # 4. CHROMA INSERT
         # -----------------------------
-        await log("Speichere in ChromaDB")
+        await log("Saving in ChromaDB")
 
         await self._store_in_chroma(
             workspace_id,
@@ -97,7 +98,7 @@ class RagService:
             embeddings
         )
 
-        await log("Repository bereit")
+        await log("Repository ready")
 
     # ======================================================
     # EMBEDDINGS (FHGENIE)

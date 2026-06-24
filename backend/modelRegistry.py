@@ -29,6 +29,7 @@ def get_text_llm():
         model=f"openai/{ModelRegistry.TEXT_LLM}", 
         base_url=ModelRegistry.FHGENIE_BASE_URL,
         api_key=api_key,
+        timeout=120
     )
 
 

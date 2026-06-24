@@ -5,6 +5,7 @@ import asyncio
 import subprocess
 import time
 
+from services.progress_service import progress_service
 from models.repository_model import (
     CloneRepositoryResponse,
     RepositoryFilesResponse
@@ -26,6 +27,9 @@ class RepositoryService:
         self,
         repository_url: str
     ) -> CloneRepositoryResponse:
+        
+        async def log(msg: str):
+            await progress_service.publish(msg)
 
         if not repository_url.startswith(
             ("http://", "https://", "git@")
@@ -64,6 +68,7 @@ class RepositoryService:
             exist_ok=True
         )
 
+        await log("Starting repository cloning...")
         print("===================================")
         print("GIT CLONE EXECUTION STARTED")
         print(f"repository={repository_url}")
@@ -89,6 +94,7 @@ class RepositoryService:
             - start_time
         )
 
+        await log("Repository cloning completed")
         print("===================================")
         print(
             f"GIT CLONE FINISHED "
@@ -128,14 +134,15 @@ class RepositoryService:
                     )
                 except OSError:
                     pass
-
+                    
+        await log("Calculating repository size...")
         print("===================================")
         print(
             f"Repository Size: "
             f"{repo_size / 1024 / 1024:.2f} MB"
         )
         print("===================================")
-
+        await log(f"Repository size calculated: {repo_size / 1024 / 1024:.2f} MB")
         return CloneRepositoryResponse(
             workspace_id=workspace_id,
             repo_path=repository_path
@@ -145,7 +152,7 @@ class RepositoryService:
         self,
         workspace_id: str
     ) -> RepositoryFilesResponse:
-
+        
         workspace_path = os.path.join(
             self.workspace_root,
             workspace_id

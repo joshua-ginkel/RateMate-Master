@@ -12,9 +12,9 @@ from api.repository import (
     router as repository_router
 )
 
-from api.stakeholders import (
-    router as stakeholder_router
-)
+""" from api.stakeholders import (
+        router as stakeholder_router
+    ) """
 
 from api.dic import (
     router as dic_router
@@ -42,7 +42,7 @@ app.add_middleware(
 )
 
 app.include_router(repository_router)
-app.include_router(stakeholder_router)
+""" app.include_router(stakeholder_router) """
 app.include_router(dic_router)
 app.include_router(reports_router)
 app.include_router(progress_router)

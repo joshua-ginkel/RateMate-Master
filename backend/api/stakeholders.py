@@ -1,4 +1,4 @@
-# api/stakeholders.py
+""" # api/stakeholders.py
 
 from fastapi import APIRouter
 from typing import List
@@ -24,8 +24,5 @@ stakeholder_service = StakeholderService()
     response_model=List[StakeholderResponse]
 )
 async def get_stakeholders():
-    """
-    Returns all available stakeholders.
-    """
 
-    return stakeholder_service.get_all()
+    return stakeholder_service.get_all() """

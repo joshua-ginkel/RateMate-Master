@@ -1,12 +1,12 @@
 import json
-from typing import List
+from crewai import Crew, Process
 
-from crew import RateMate
+from crew import AppCrewManager
+from services.progress_service import progress_service
 from models.dic_model import Concern
 
 
 class CrewService:
-
     async def simulate_stakeholder(
         self,
         role: str,
@@ -14,13 +14,18 @@ class CrewService:
         workspace_id: str,
         manual_concerns: list[str]
     ) -> list[Concern]:
+        
+        async def log(msg: str):
+            await progress_service.publish(msg)
 
-        rate_mate = RateMate()
+        await log(f"{role}: Analyse wird vorbereitet")
+        rate_mate = AppCrewManager()
 
         agent_factory = getattr(rate_mate, role, None)
         if agent_factory is None:
             raise ValueError(f"Unknown agent: {role}")
 
+        await log(f"{role}: Agent wird erstellt")
         agent = agent_factory()
 
         task_map = {
@@ -33,20 +38,20 @@ class CrewService:
         if task_factory is None:
             raise ValueError(f"No task mapped for role: {role}")
 
+        await log(f"{role}: Task wird vorbereitet")
         task = task_factory()
 
-        crew = RateMate().crew()
-
-        isolated_crew = crew.__class__(
+        isolated_crew = Crew(
             agents=[agent],
             tasks=[task],
-            process=crew.process,
+            process=Process.sequential,
             verbose=True
         )
 
         print("TASK AGENT:", task.agent)
         print("TASK OUTPUT:", task.output_json)
 
+        await log("Kickoff for role: " + role)            
         result = await isolated_crew.kickoff_async(
             inputs={
                 "repo_path": repo_path,
@@ -55,66 +60,71 @@ class CrewService:
                 "topic": "software architecture evaluation"
             }
         )
+        
+        await log(f"{role}: Analyse abgeschlossen")
 
-        # -----------------------------
-        # SAFE OUTPUT PARSING WITH LOGS
-        # -----------------------------
-        raw = getattr(result, "raw", None)
-        if raw is None:
-            raw = str(result)
+        # ---------------------------------------------------------
+        # SAFE OUTPUT PARSING (FIXED FOR PYDANTIC V2 NAMESPACE BUG)
+        # ---------------------------------------------------------
+        await log(f"{role}: Ergebnisse werden verarbeitet")
+        
+        # 1. OPTION: Typensicheres Auslesen direkt aus dem CrewAI Pydantic-Resultat
+        pydantic_output = getattr(result, "pydantic", None)
 
-        print("\n" + "="*50)
-        print(f"🔍 DEBUG PARSING FOR ROLE: {role}")
-        print("="*50)
-        print("1. RAW LLM OUTPUT:")
-        print(raw)
-        print("-" * 50)
+        if pydantic_output:
+            try:
+                pydantic_list = getattr(pydantic_output, "punkte", [])
+                if pydantic_list:
+                    await log(f"{role}: {len(pydantic_list)} Concerns via Pydantic extrahiert")
+                    
+                    # WICHTIG: Expliziter Neuaufbau mit der lokalen Concern-Klasse,
+                    # um den Pydantic v2 Validierungsfehler im Router zu umgehen.
+                    cleaned_concerns: list[Concern] = []
+                    for item in pydantic_list:
+                        title = getattr(item, "title", None) or getattr(item, "punkte", "untitled")
+                        description = getattr(item, "description", None) or getattr(item, "beschreibung", "")
+                        priority = getattr(item, "priority", None) or getattr(item, "prioritaet", "low")
+                        
+                        cleaned_concerns.append(Concern(
+                            title=title,
+                            description=description,
+                            priority=str(priority).lower()
+                        ))
+                    return cleaned_concerns
+                    
+            except Exception as pydantic_err:
+                print(f"⚠️ Pydantic-Direktauslesung fehlgeschlagen: {pydantic_err}")
 
+        # 2. OPTION: Fallback über robustes JSON-Parsing
+        raw = getattr(result, "raw", str(result))
         try:
-            data = json.loads(raw)
-            print(f"2. PARSED JSON TYPE: {type(data)}")
-            print(f"   CONTENT: {data}")
-            print("-" * 50)
-
-            # Unterstützt verschiedene LLM-Formate
+            # strict=False erlaubt unmaskierte Zeilenumbrüche im LLM-Text
+            data = json.loads(raw, strict=False)
+            
             if isinstance(data, dict):
                 items = data.get("punkte") or data.get("concerns") or []
-                print(f"3. DETECTED DICT. Extracted items using keys ('punkte'/'concerns'): {items}")
             elif isinstance(data, list):
                 items = data
-                print(f"3. DETECTED LIST. Total items: {len(items)}")
             else:
                 items = []
-                print(f"3. UNKNOWN JSON STRUCTURE: Neither dict nor list.")
-
-            print("-" * 50)
-            print(f"4. PROCESSING {len(items)} ITEMS FOR CONCERN MODELS...")
+            
+            await log(f"{role}: {len(items)} Findings via JSON-Fallback gefunden")
             
             concerns: list[Concern] = []
-            for i, item in enumerate(items):
-                is_dict = isinstance(item, dict)
-                print(f"   -> Item [{i}] is dict? {is_dict} | Content: {item}")
-                
-                if is_dict:
-                    concern_obj = Concern(
+            for item in items:
+                if isinstance(item, dict):
+                    concerns.append(Concern(
                         title=item.get("title") or item.get("punkte") or "untitled",
                         description=item.get("description") or item.get("beschreibung") or "",
-                        priority=(item.get("priority") or item.get("prioritaet") or "LOW").lower()
-                    )
-                    concerns.append(concern_obj)
-
-            print("-" * 50)
-            print(f"🚀 FINAL RECONSTRUCTED CONCERNS COUNT: {len(concerns)}")
-            print("="*50 + "\n")
-
+                        priority=(item.get("priority") or "low").lower()
+                    ))
             return concerns
 
         except Exception as e:
-            print(f"❌ JSON PARSING CRASHED: {str(e)}")
-            print("="*50 + "\n")
+            print(f"❌ Komplett-Crash beim Parsing: {str(e)}")
             return [
                 Concern(
-                    title="unparsed_output",
+                    title=f"Raw Analysis Output ({role})",
                     description=raw,
                     priority="medium"
                 )
