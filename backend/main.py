@@ -1,23 +1,20 @@
 from dotenv import load_dotenv
 
-# WICHTIG: load_dotenv() MUSS als allererstes ausgeführt werden, 
-# noch VOR den Imports der eigenen API-Router!
 load_dotenv()
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-# Jetzt sind die Umgebungsvariablen im System und die Router können sicher geladen werden
 from api.repository import (
     router as repository_router
 )
 
-""" from api.stakeholders import (
-        router as stakeholder_router
-    ) """
-
 from api.dic import (
     router as dic_router
+)
+
+from api.workspace import (
+    router as workspace_router
 )
 
 from api.reports import (
@@ -42,8 +39,8 @@ app.add_middleware(
 )
 
 app.include_router(repository_router)
-""" app.include_router(stakeholder_router) """
 app.include_router(dic_router)
+app.include_router(workspace_router)
 app.include_router(reports_router)
 app.include_router(progress_router)
 

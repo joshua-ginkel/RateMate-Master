@@ -14,9 +14,25 @@ class ArchitectureDriverSchema(BaseModel):
         "Draft", 
         description="Aktueller Status des Treibers, z.B. 'Draft' oder 'Realized'."
     )
+    supporter: str = Field(
+        "",
+        description="Unterstützende Rolle für den Treiber; kann leer bleiben und später manuell ergänzt werden."
+    )
+    sponsor: str = Field(
+        "",
+        description="Finanziell verantwortliche Rolle für den Treiber; kann leer bleiben und später manuell ergänzt werden."
+    )
+    author: str = Field(
+        "",
+        description="Person, die den Treiber niedergeschrieben hat; kann leer bleiben und später manuell ergänzt werden."
+    )
+    inspector: str = Field(
+        "",
+        description="Person, die die Architektur im Hinblick auf diesen Treiber bewertet hat; kann leer bleiben und später manuell ergänzt werden."
+    )
     priority: str = Field(
         "Medium", 
-        description="Prioritätsstufe: 'High', 'Medium' oder 'Low'."
+        description="Prioritätsstufe: 'High', 'Medium' oder 'Low'. Verwende KEINE anderen Werte wie 'critical', 'urgent' usw."
     )
     environment: str = Field(
         ..., 
@@ -49,3 +65,16 @@ class ArchitectureDriverListSchema(BaseModel):
         default_factory=list,
         description="Die vollständige Liste aller formatierten und orthogonalisierten iSAQB-Architekturtreiber."
     )
+
+
+class DriverSolutionTemplate(BaseModel):
+    driverName: str = Field(..., description="Name des Architekturtreibers")
+    driverId: str = Field(..., description="Eindeutige ID des Treibers")
+    steps: list[str] = Field(default_factory=list, description="Sequenz von Schritten zur Lösung")
+    relatedDesignDecisions: list[str] = Field(default_factory=list, description="Damit verbundene Design-Entscheidungen")
+    prosOpportunities: list[str] = Field(default_factory=list, description="Vorteile und Chancen")
+    consRisks: list[str] = Field(default_factory=list, description="Nachteile und Risiken")
+    assumptionsQuantifications: list[str] = Field(default_factory=list, description="Annahmen und Quantifizierungen")
+    tradeOffs: list[str] = Field(default_factory=list, description="Kompromisse (Trade-offs)")
+    solutionAdequacy: str = Field(..., description="Bewertung: 'NO', 'PARTIAL', 'FULL' Solution Adequacy")
+    adequacyNotes: str = Field(..., description="Begründung der Bewertung")

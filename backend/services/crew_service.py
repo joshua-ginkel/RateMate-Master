@@ -20,7 +20,8 @@ class CrewService:
 
         await log(f"{role}: Analyse wird vorbereitet")
         rate_mate = AppCrewManager()
-
+        
+        # 1. Agent und Task über die Factories holen
         agent_factory = getattr(rate_mate, role, None)
         if agent_factory is None:
             raise ValueError(f"Unknown agent: {role}")
@@ -40,13 +41,21 @@ class CrewService:
 
         await log(f"{role}: Task wird vorbereitet")
         task = task_factory()
+        task.agent = agent 
 
+        # 2. Die isolierte Crew zusammenbauen
         isolated_crew = Crew(
             agents=[agent],
             tasks=[task],
             process=Process.sequential,
             verbose=True
         )
+
+        # 3. HIER DIE INJEKTION: Jetzt verpassen wir der isolierten Crew die ID!
+        for a in isolated_crew.agents:
+            for tool in getattr(a, "tools", []):
+                if getattr(tool, "name", None) == "rag_search":
+                    tool.workspace_id = workspace_id
 
         print("TASK AGENT:", task.agent)
         print("TASK OUTPUT:", task.output_json)
@@ -68,7 +77,6 @@ class CrewService:
         # ---------------------------------------------------------
         await log(f"{role}: Ergebnisse werden verarbeitet")
         
-        # 1. OPTION: Typensicheres Auslesen direkt aus dem CrewAI Pydantic-Resultat
         pydantic_output = getattr(result, "pydantic", None)
 
         if pydantic_output:
@@ -77,28 +85,40 @@ class CrewService:
                 if pydantic_list:
                     await log(f"{role}: {len(pydantic_list)} Concerns via Pydantic extrahiert")
                     
-                    # WICHTIG: Expliziter Neuaufbau mit der lokalen Concern-Klasse,
-                    # um den Pydantic v2 Validierungsfehler im Router zu umgehen.
                     cleaned_concerns: list[Concern] = []
                     for item in pydantic_list:
                         title = getattr(item, "title", None) or getattr(item, "punkte", "untitled")
                         description = getattr(item, "description", None) or getattr(item, "beschreibung", "")
                         priority = getattr(item, "priority", None) or getattr(item, "prioritaet", "low")
                         
+                        # Normalisiere Priorität: "critical" -> "high"
+                        priority_str = str(priority).lower()
+                        if priority_str in ["critical", "urgent"]:
+                            priority_str = "high"
+                        elif priority_str not in ["high", "medium", "low"]:
+                            priority_str = "low"
+                        
                         cleaned_concerns.append(Concern(
                             title=title,
                             description=description,
-                            priority=str(priority).lower()
+                            priority=priority_str
                         ))
                     return cleaned_concerns
                     
             except Exception as pydantic_err:
                 print(f"⚠️ Pydantic-Direktauslesung fehlgeschlagen: {pydantic_err}")
 
-        # 2. OPTION: Fallback über robustes JSON-Parsing
+        # Fallback über robustes JSON-Parsing
         raw = getattr(result, "raw", str(result))
+        
+        # Säubere eventuelle Markdown-Formatierungen des LLMs
+        if raw.startswith("```json"):
+            raw = raw.replace("```json", "", 1)
+        if raw.endswith("```"):
+            raw = raw.rsplit("```", 1)[0]
+        raw = raw.strip()
+
         try:
-            # strict=False erlaubt unmaskierte Zeilenumbrüche im LLM-Text
             data = json.loads(raw, strict=False)
             
             if isinstance(data, dict):
@@ -113,10 +133,17 @@ class CrewService:
             concerns: list[Concern] = []
             for item in items:
                 if isinstance(item, dict):
+                    priority_val = (item.get("priority") or "low").lower()
+                    # Normalisiere Priorität: "critical" -> "high"
+                    if priority_val in ["critical", "urgent"]:
+                        priority_val = "high"
+                    elif priority_val not in ["high", "medium", "low"]:
+                        priority_val = "low"
+                    
                     concerns.append(Concern(
                         title=item.get("title") or item.get("punkte") or "untitled",
                         description=item.get("description") or item.get("beschreibung") or "",
-                        priority=(item.get("priority") or "low").lower()
+                        priority=priority_val
                     ))
             return concerns
 

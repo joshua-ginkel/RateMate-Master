@@ -1,0 +1,7 @@
+{
+  "typeCheckingMode": "basic",
+  "reportAttributeAccessIssue": "none",
+  "reportCallIssue": "none",
+  "reportMissingTypeStubs": "none",
+  "pythonAnalysisMode": "basic"
+}

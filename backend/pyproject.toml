@@ -22,3 +22,10 @@ build-backend = "hatchling.build"
 
 [tool.crewai]
 type = "crew"
+
+[tool.pyright]
+typeCheckingMode = "basic"
+reportAttributeAccessIssue = "none"
+reportCallIssue = "none"
+reportMissingTypeStubs = "none"
+pythonAnalysisMode = "basic"

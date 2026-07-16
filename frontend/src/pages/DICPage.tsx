@@ -9,22 +9,45 @@ import ArchitectureDriversTable, { ArchitectureDriver } from "../components/Arch
 import {
   cloneRepository,
   simulateDIC,
-  uploadFiles
+  generateDrivers,
 } from "../services/api";
 
 import { Stakeholder } from "../types/stakeholder";
 import { stakeholderNames } from "../data/stakeholders";
 
-export default function DICPage() {
+interface DICPageProps {
+  workspaceId: string;
+  setWorkspaceId: (id: string) => void;
+  docFiles: File[];
+  setDocFiles: (files: File[]) => void;
+  dicFiles: File[];
+  setDicFiles: (files: File[]) => void;
+  architectureDrivers: ArchitectureDriver[];
+  setArchitectureDrivers: (drivers: ArchitectureDriver[]) => void;
+  onPersistArchitectureDrivers?: (drivers: ArchitectureDriver[]) => Promise<void> | void;
+  showWorkflowControls?: boolean;
+  showWorkflowLogs?: boolean;
+}
+
+export default function DICPage({ 
+  workspaceId, 
+  setWorkspaceId, 
+  docFiles,
+  setDocFiles,
+  dicFiles,
+  setDicFiles,
+  architectureDrivers, 
+  setArchitectureDrivers,
+  onPersistArchitectureDrivers,
+  showWorkflowControls = true,
+  showWorkflowLogs = true
+}: DICPageProps) {
   const [repositoryUrl, setRepositoryUrl] = useState("");
-  const [workspaceId, setWorkspaceId] = useState("");
-  const [files, setFiles] = useState<File[]>([]);
   const [progressMessages, setProgressMessages] = useState<string[]>([]);
   
   const [processStatus, setProcessStatus] = useState<"idle" | "running" | "success" | "error">("idle");
   const [currentStep, setCurrentStep] = useState<string>("");
 
-  const [generatedDrivers, setGeneratedDrivers] = useState<ArchitectureDriver[]>([]);
   const [isGeneratingDrivers, setIsGeneratingDrivers] = useState(false);
 
   const [stakeholders, setStakeholders] = useState<Stakeholder[]>(
@@ -37,17 +60,16 @@ export default function DICPage() {
   );
 
   const [isCloning, setIsCloning] = useState(false);
-  const [isUploading, setIsUploading] = useState(false);
   const [isSimulating, setIsSimulating] = useState(false);
 
   const [cloneSeconds, setCloneSeconds] = useState(0);
-  const [uploadSeconds, setUploadSeconds] = useState(0);
   const [simulationSeconds, setSimulationSeconds] = useState(0);
 
   const logContainerRef = useRef<HTMLDivElement>(null);
 
   const API_URL = "http://localhost:8000";
 
+  // SSE Stream für den Klon- und Indexierungsprozess
   useEffect(() => {
     if (!workspaceId) return;
 
@@ -84,21 +106,23 @@ export default function DICPage() {
     };
   }, [workspaceId]);
 
+  // Timer für den Git-Clone-Prozess
   useEffect(() => {
     if (!isCloning) return;
     const timer = setInterval(() => setCloneSeconds((s) => s + 1), 1000);
     return () => clearInterval(timer);
   }, [isCloning]);
 
+  // Timer für die Stakeholder-Simulation
   useEffect(() => {
     if (!isSimulating) return;
     const timer = setInterval(() => setSimulationSeconds((s) => s + 1), 1000);
     return () => clearInterval(timer);
   }, [isSimulating]);
 
+  // Automatisches Scrollen des Terminal-Logs nach unten
   useEffect(() => {
     if (logContainerRef.current) {
-      // Scrollt den Container sanft nach ganz unten
       logContainerRef.current.scrollTo({
         top: logContainerRef.current.scrollHeight,
         behavior: "smooth"
@@ -106,6 +130,7 @@ export default function DICPage() {
     }
   }, [progressMessages]);
 
+  // Handler: Repository klonen
   const handleCloneRepository = async () => {
     try {
       setProgressMessages([]);
@@ -119,6 +144,7 @@ export default function DICPage() {
       if (result && result.workspace_id) {
         setCurrentStep("Klonen abgeschlossen! Starte Code-Analyse und RAG-Indexierung...");
         setWorkspaceId(result.workspace_id);
+        setIsCloning(false);
       } else {
         throw new Error("No workspace_id returned from server");
       }
@@ -130,9 +156,10 @@ export default function DICPage() {
     }
   };
 
+  // Handler: DIC Stakeholder Simulation starten
   const handleRunSimulation = async () => {
     if (!workspaceId) {
-      alert("Clone a repository first");
+      alert("Bitte lade zuerst ein Repository.");
       return;
     }
 
@@ -140,7 +167,11 @@ export default function DICPage() {
       setSimulationSeconds(0);
       setIsSimulating(true);
 
-      const payload = stakeholders.map((s) => ({
+      const stakeholdersToSimulate = stakeholders.filter(s => 
+        s.mode === "simulated" || (s.concerns && s.concerns.trim() !== "")
+      );
+      
+      const payload = stakeholdersToSimulate.map((s) => ({
         role: s.name.toLowerCase().replace(/\s/g, "_"),
         mode: s.mode,
         manual_concerns: s.concerns ? [s.concerns] : []
@@ -166,19 +197,19 @@ export default function DICPage() {
 
     } catch (err) {
       console.error(err);
-      alert("Simulation failed");
+      alert("Simulation fehlgeschlagen.");
     } finally {
       setIsSimulating(false);
     }
   };
 
+  // Handler: Architekturtreiber generieren
   const handleGenerateArchitectureDrivers = async () => {
     if (!workspaceId) {
-      alert("Workspace ID missing. Please clone a repository first.");
+      alert("Workspace-ID fehlt. Bitte lade zuerst ein Repository.");
       return;
     }
 
-    // 1. Extrahiere manuell eingetragene Concerns
     const manualConcerns = stakeholders
       .filter((s) => s.concerns.trim() !== "")
       .map((s) => ({
@@ -186,7 +217,6 @@ export default function DICPage() {
         statement: s.concerns
       }));
 
-    // 2. KORREKTUR: Simulierter Concerns gruppiert mappen statt flachzuklopfen!
     const simulatedConcerns = stakeholders
       .filter((s) => s.simulatedConcerns && s.simulatedConcerns.length > 0)
       .map((s) => ({
@@ -198,7 +228,6 @@ export default function DICPage() {
         }))
       }));
 
-    // 3. Validierung prüfen
     if (manualConcerns.length === 0 && simulatedConcerns.length === 0) {
       alert("Bitte trage zuerst manuelle Bedenken ein ODER starte die Stakeholder-Simulation.");
       return;
@@ -209,39 +238,28 @@ export default function DICPage() {
       setProcessStatus("running");
       setCurrentStep("Generiere iSAQB-Architekturtreiber aus allen Bedenken...");
       
-      const response = await fetch(`${API_URL}/api/dic/generate-drivers`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          workspace_id: workspaceId,
-          manual_concerns: manualConcerns,
-          simulated_concerns: simulatedConcerns // Struktur matched jetzt perfekt das Backend-Pydantic-Modell
-        })
-      });
-
-      if (!response.ok) throw new Error("Failed to generate architecture drivers");
-      
-      const data = await response.json();
-      setGeneratedDrivers(data.drivers || []);
+      const drivers = await generateDrivers(workspaceId, manualConcerns, simulatedConcerns);
+      setArchitectureDrivers(drivers);
       setProcessStatus("success");
       setCurrentStep("Architekturtreiber erfolgreich generiert und orthogonalisiert!");
     } catch (err) {
       console.error(err);
       setProcessStatus("error");
       setCurrentStep("Fehler bei der Treiber-Generierung.");
-      alert("Transformation into architecture drivers failed.");
+      alert("Transformation in Architekturtreiber fehlgeschlagen.");
     } finally {
       setIsGeneratingDrivers(false);
     }
   };
 
+  // Handler: Export der Architekturtreiber als JSON-Datei
   const handleExportJSON = () => {
-    if (generatedDrivers.length === 0) {
+    if (architectureDrivers.length === 0) {
       alert("Es gibt noch keine generierten Architekturtreiber zum Exportieren.");
       return;
     }
 
-    const jsonString = JSON.stringify(generatedDrivers, null, 2);
+    const jsonString = JSON.stringify(architectureDrivers, null, 2);
     const blob = new Blob([jsonString], { type: "application/json" });
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
@@ -256,32 +274,32 @@ export default function DICPage() {
 
   return (
     <>
-      <h3>Repository</h3>
-      <RepositoryInput value={repositoryUrl} onChange={setRepositoryUrl} />
+      {showWorkflowControls && (
+        <>
+          <h3>Repository</h3>
+          <RepositoryInput value={repositoryUrl} onChange={setRepositoryUrl} />
 
-      <button disabled={isCloning} onClick={handleCloneRepository}>
-        {isCloning ? `Verarbeite... (${cloneSeconds}s)` : "Repository laden & vorbereiten"}
-      </button>
-
-      {/* STATUS-BANNER */}
-      {processStatus !== "idle" && (
-        <div style={{
-          marginTop: "15px", padding: "16px", borderRadius: "8px", fontWeight: "bold",
-          display: "flex", flexDirection: "column", gap: "5px", background: 
-            processStatus === "running" ? "#e3f2fd" : processStatus === "success" ? "#e8f5e9" : "#ffebee",
-          color: processStatus === "running" ? "#0d47a1" : processStatus === "success" ? "#1b5e20" : "#b71c1c",
-          border: `2px solid ${processStatus === "running" ? "#2196f3" : processStatus === "success" ? "#4caf50" : "#f44336"}`
-        }}>
-          <div style={{ fontWeight: "normal", fontSize: "14px", marginTop: "4px", fontStyle: "italic" }}>
-            {currentStep}
-          </div>
-        </div>
+          {/* STATUS-BANNER */}
+          {processStatus !== "idle" && (
+            <div style={{
+              marginTop: "15px", padding: "16px", borderRadius: "8px", fontWeight: "bold",
+              display: "flex", flexDirection: "column", gap: "5px", background: 
+                processStatus === "running" ? "#e3f2fd" : processStatus === "success" ? "#e8f5e9" : "#ffebee",
+              color: processStatus === "running" ? "#0d47a1" : processStatus === "success" ? "#1b5e20" : "#b71c1c",
+              border: `2px solid ${processStatus === "running" ? "#2196f3" : processStatus === "success" ? "#4caf50" : "#f44336"}`
+            }}>
+              <div style={{ fontWeight: "normal", fontSize: "14px", marginTop: "4px", fontStyle: "italic" }}>
+                {currentStep}
+              </div>
+            </div>
+          )}
+        </>
       )}
 
       {/* CHRONOLOGISCHES LOG-FENSTER */}
-      {progressMessages.length > 0 && (
+      {showWorkflowLogs && progressMessages.length > 0 && (
         <div 
-          ref={logContainerRef} // <--- HIER kommt das ref jetzt hin
+          ref={logContainerRef} 
           style={{ marginTop: "20px", padding: "16px", border: "1px solid #ddd", borderRadius: "8px", background: "#1e1e1e", color: "#fff", maxHeight: "220px", overflowY: "auto" }}
         >
           <h4 style={{ marginTop: 0, borderBottom: "1px solid #444", paddingBottom: "5px", color: "#aaa" }}>Vorbereitungs-Schritte</h4>
@@ -295,12 +313,15 @@ export default function DICPage() {
               </div>
             );
           })}
-          {/* Das alte <div ref={logEndRef} /> hier unten kannst du komplett löschen! */}
         </div>
       )}
 
-      <h3>File Upload</h3>
-      <FileUpload files={files} onChange={setFiles} />
+      {showWorkflowControls && (
+        <>
+          <h3>File Upload</h3>
+          <FileUpload files={dicFiles} onChange={setDicFiles} />
+        </>
+      )}
 
       <h3>Stakeholders</h3>
       {stakeholders.map((stakeholder, index) => (
@@ -321,9 +342,27 @@ export default function DICPage() {
                 return copy;
               });
             }}
-            onSimulate={() => {}}
+            onSimulate={() => { }} 
+            // 1. FIXED: Reicht Änderungen aus der StakeholderCard sauber in den State weiter
+            onSimulatedConcernsChange={(updatedConcerns) => {
+              setStakeholders((prev) => {
+                const copy = [...prev];
+                copy[index] = { ...copy[index], simulatedConcerns: updatedConcerns };
+                return copy;
+              });
+            }}
           />
-          <ConcernList concerns={stakeholder.simulatedConcerns} />
+          {/* 2. FIXED: onConcernsChange registriert, damit Doppelklick-Events hier verarbeitet werden */}
+          <ConcernList 
+            concerns={stakeholder.simulatedConcerns} 
+            onConcernsChange={(updatedConcerns) => {
+              setStakeholders((prev) => {
+                const copy = [...prev];
+                copy[index] = { ...copy[index], simulatedConcerns: updatedConcerns };
+                return copy;
+              });
+            }}
+          />
         </div>
       ))}
 
@@ -347,12 +386,12 @@ export default function DICPage() {
         
         <button 
           onClick={handleExportJSON}
-          disabled={generatedDrivers.length === 0}
+          disabled={architectureDrivers.length === 0}
           style={{ 
-            background: generatedDrivers.length > 0 ? "#4caf50" : "#ccc", 
+            background: architectureDrivers.length > 0 ? "#4caf50" : "#ccc", 
             color: "#fff", 
             border: "none", 
-            cursor: generatedDrivers.length > 0 ? "pointer" : "not-allowed",
+            cursor: architectureDrivers.length > 0 ? "pointer" : "not-allowed",
             padding: "8px 16px",
             borderRadius: "4px"
           }}
@@ -361,7 +400,7 @@ export default function DICPage() {
         </button>
       </div>
 
-      <ArchitectureDriversTable drivers={generatedDrivers} />
+      <ArchitectureDriversTable drivers={architectureDrivers} onDriversChange={onPersistArchitectureDrivers} />
 
       <style>{`
         @keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }

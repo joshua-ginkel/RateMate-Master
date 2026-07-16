@@ -5,6 +5,8 @@ collect_doubts_architecture_task:
     STEP 2: Use the 'local_list_files' tool with the absolute path "{repo_path}" to discover the project structure.
     STEP 3: Use the 'local_read_file' tool to inspect crucial structural files.
     STEP 4: Identify architectural risks, design issues, and structural flaws.
+    
+    IMPORTANT: When creating concerns, use ONLY these priority levels: 'high', 'medium', or 'low'. Do NOT use 'critical', 'urgent', or any other values.
     CRITICAL: Do not type the workspace ID manually. Copy the exact string provided in the path above.
   expected_output: >
     A comprehensive list of architectural risks, doubts, and design issues found in the repository.
@@ -17,6 +19,8 @@ collect_doubts_implementation_task:
     STEP 2: Use 'rag_search' if you need to find where specific business logic is implemented.
     STEP 3: Combine the base path "{repo_path}" with the relative file paths found and read the source code using 'local_read_file'.
     STEP 4: Scan line by line for code smells, hardcoded values, or logic bugs.
+    
+    IMPORTANT: When creating concerns, use ONLY these priority levels: 'high', 'medium', or 'low'. Do NOT use 'critical', 'urgent', or any other values.
     CRITICAL: Do not type the workspace ID manually. Copy the exact string provided in the path above.
   expected_output: >
     A detailed list of code smells, technical debt, and implementation bugs found in the source files.
@@ -28,13 +32,15 @@ collect_doubts_project_task:
     STEP 1: Use 'local_list_files' and 'local_read_file' to check configuration files and documentation.
     STEP 2: Perform an external quality validation against modern industry standards.
     STEP 3: Consolidate your findings with the contexts from previous tasks.
+    
+    IMPORTANT: When creating concerns, use ONLY these priority levels: 'high', 'medium', or 'low'. Do NOT use 'critical', 'urgent', or any other values.
     CRITICAL: Do not type the workspace ID manually. Copy the exact string provided in the path above.
   expected_output: >
     A consolidated list of project-level validation doubts and compliance issues.
   agent: external_validator
 
 
-task_transform:
+transform_task:
   description: |
     Analysiere die folgenden Bedenken der Stakeholder:
     
@@ -42,18 +48,112 @@ task_transform:
     {simulated_concerns}
     
     Übersetze jedes einzelne Bedenken in ein iSAQB-Szenario-Template. 
-    Fülle alle Felder (driverName, driverId, status, priority, environment, stimulus, response) logisch aus. 
+    Fülle alle Felder (driverName, driverId, status, supporter, sponsor, author, inspector, priority, environment, stimulus, response) logisch aus.
+    
+    WICHTIG: Für das Feld 'priority' verwende NUR diese Werte: 'high', 'medium' oder 'low'. Verwende KEINE anderen Werte wie 'critical', 'urgent' usw.
+    
+    Wenn eine Rolle aus dem Kontext nicht eindeutig ableitbar ist, lasse das entsprechende Feld leer.
     Falls im Text keine Metriken genannt werden, leite eine realistische, sinnvolle Annahme für die Beschreibungen ab.
   expected_output: "Eine strukturierte Liste von vorläufigen Architekturtreibern mit allen geforderten Template-Feldern."
   agent: transformer_agent
 
-task_judge:
+judge_task:
   description: |
     Nimm die generierten Szenarios des Transformer-Agents und unterziehe sie einem harten Qualitäts-Review.
     Prüfe jedes Szenario auf Herz und Nieren:
     1. Ist die Response-Zeit oder -Bedingung testbar?
     2. Sind die "Quantification"-Felder sauber befüllt (z.B. 'Previous starts >= 1' oder '< 1s')?
+    3. Ist das 'priority'-Feld einer der folgenden Werte: 'high', 'medium', 'low'? Korrigiere ungültige Werte.
     
     Korrigiere unvollständige Felder, entferne doppelte Felder, schärfe die Metriken und liefere das Endergebnis exakt strukturiert aus.
   expected_output: "Ein perfekt validiertes JSON-Objekt entsprechend der Pydantic-Struktur."
   agent: judge_agent
+
+evaluate_architecture_adequacy_task:
+  description: >
+    Du evaluierst die hochgradige Architektur des Workspace "{workspace_id}" im Hinblick auf die definierten Architekturtreiber.
+    Eingangsdaten sind die iSAQB-Szenarien aus dem vorherigen Schritt: {architecture_drivers}.
+    STEP 1: Nutze das 'rag_search'-Tool, um gezielt die Systemdokumentation nach architektonischen Konzepten zu durchsuchen, die auf die Treiber einzahlen.
+    STEP 2: Nutze 'local_list_files' nur, um die grobe Projektstruktur zu verstehen. Lese mit 'local_read_file' höchstens die 3 bis 5 relevantesten Dateien.
+    STEP 3: Vermeide Vollständigkeitsansprüche. Liefere nur kompakte Notizen zu den wichtigsten Lücken oder Stärken zwischen Doku und Treibern.
+  expected_output: >
+    Unformatierte Notizen (Raw Text) aus Sicht des Architekten, welche strukturellen Lücken oder Risiken zwischen den iSAQB-Treibern, der Dokumentation und dem Software-Design existieren.
+  agent: architect
+
+evaluate_implementation_adequacy_task:
+  description: >
+    Du prüfst die konkrete Implementierung im Repository "{repo_path}" für Workspace "{workspace_id}" gegen die iSAQB-Architekturtreiber: {architecture_drivers}.
+    STEP 1: Nutze 'rag_search', um die wahrscheinlich relevanten Implementierungsstellen zu identifizieren.
+    STEP 2: Nutze 'local_list_files' nur für die grobe Orientierung und lese mit 'local_read_file' maximal 5 Dateien, bevorzugt Entry-Points, Konfigurationen oder die direkt relevanten Module.
+    STEP 3: Fasse nur die wichtigsten, belegbaren Implementierungsrisiken zusammen. Vermeide das Laden großer Codebasen oder vollständiger Dateien, wenn ein Ausschnitt ausreicht.
+  expected_output: >
+    Unformatierte, detaillierte Entwickler-Notizen (Raw Text) darüber, ob die Code-Basis die iSAQB-Treiber verlässlich stützt oder ob konkrete Implementierungs-Mängel die Architekturtreiber verletzen.
+  agent: developer
+
+
+evaluate_project_adequacy_task:
+  description: >
+    Du nimmst eine übergeordnete Qualitätsvalidierung des Workspace "{workspace_id}" an Hand der iSAQB-Treiber vor ({architecture_drivers}).
+    STEP 1: Nutze 'local_read_file', um die Konfigurationen und Deployment-Vorgaben im Projektverzeichnis "{repo_path}" zu prüfen.
+    STEP 2: Führe die Erkenntnisse aus der Architekturtreue (Vorgaben aus der Doku) und der realen Code-Eignung zusammen.
+    STEP 3: Bewerte die Gesamteignung (Adequacy) des Systems gegen moderne Industriestandards. Ergibt die Kombination aus Doku + Code ein rundes Bild für die geforderte Qualität?
+  expected_output: >
+    Ein unformatierter, konsolidierter Bericht (Raw Text) des externen Validators zur Eignung des Gesamtsystems bezüglich aller Compliance- und Qualitätsanforderungen.
+  agent: external_validator
+
+evaluate_driver_solutions_task:
+  description: |
+    Du bearbeitest den folgenden Architekturtreiber:
+    
+    {architecture_drivers}
+    
+    Führe folgende Schritte aus:
+    
+    1. ARCHITEKTUR-ENTSCHEIDUNGEN IDENTIFIZIEREN:
+       - Welche Entscheidungen unterstützen oder behindern diesen Treiber?
+       - Welche Design-Entscheidungen sind direkt relevant?
+    
+    2. HINTERFRAGEN ("Challenge the Architect"):
+       - Frage nach dem "Warum"
+       - Untersuche Grenzbereiche
+       - Beurteile die Angemessenheit basierend auf Erfahrung
+    
+    3. ERGEBNISSE INFORMELL FESTHALTEN:
+       - Notiere Fakten, Risiken, Annahmen, Trade-offs
+    
+    4. LÖSUNGSDOKUMENTATION (Driver Solution Template):
+       Erstelle ein strukturiertes Template mit:
+       - driverName, driverId
+       - steps: Sequenz von Schritten zur Lösung
+       - relatedDesignDecisions: Verbundene Design-Entscheidungen
+       - prosOpportunities: Vorteile und Chancen
+       - consRisks: Nachteile und Risiken
+       - assumptionsQuantifications: Annahmen und Quantifizierungen
+       - tradeOffs: Kompromisse
+    
+    5. BEWERTUNG (Solution Adequacy):
+       Bewerte den Treiber mit einer Skala von:
+       - "NO": Große Schwächen, Treiber wird nicht erfüllt
+       - "PARTIAL": Teilweise erfüllt, aber mit erheblichen Lücken
+       - "FULL": Volles Vertrauen in die Lösung, Treiber wird vollständig erfüllt
+    
+       Begründe deine Bewertung mit konkreten Belegen aus Doku und Code.
+    
+    GIB ALS Endergebnis EIN JSON-Objekt mit folgender Struktur aus:
+    {
+      "driver_solutions": [
+        {
+          "driverName": "...",
+          "driverId": "...",
+          "steps": ["Schritt 1", "Schritt 2", ...],
+          "relatedDesignDecisions": ["Entscheidung 1", ...],
+          "prosOpportunities": ["Vorteil 1", ...],
+          "consRisks": ["Risiko 1", ...],
+          "assumptionsQuantifications": ["Annahme 1", ...],
+          "tradeOffs": ["Trade-off 1", ...],
+          "solutionAdequacy": "NO|PARTIAL|FULL",
+          "adequacyNotes": "Begründung der Bewertung"
+        }
+      ]
+    }
+  expected_output: "Ein perfekt strukturiertes JSON-Objekt mit einem Driver Solution Template für den aktuellen Treiber."

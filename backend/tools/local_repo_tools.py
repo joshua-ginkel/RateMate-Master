@@ -46,6 +46,8 @@ class LocalListFilesTool(BaseTool):
 
     args_schema: Type[BaseModel] = ListFilesInput
 
+    max_files_to_return: int = 250
+
     def _run(
         self,
         directory: str
@@ -100,6 +102,12 @@ class LocalListFilesTool(BaseTool):
                     )
 
                     file_list.append(rel_path)
+
+                    if len(file_list) >= self.max_files_to_return:
+                        break
+
+                if len(file_list) >= self.max_files_to_return:
+                    break
             
             publish_progress(
                 f"local_list_files completed ({len(file_list)} files found)"
@@ -110,6 +118,13 @@ class LocalListFilesTool(BaseTool):
                     f"Das Verzeichnis '{directory}' "
                     f"ist leer oder enthält keine "
                     f"lesbaren Dateien."
+                )
+
+            if len(file_list) >= self.max_files_to_return:
+                return (
+                    f"{chr(10).join(file_list)}\n"
+                    f"... Ausgabe gekürzt nach {self.max_files_to_return} Dateien. "
+                    f"Nutze gezielte Unterordner oder weitere Aufrufe für Details."
                 )
 
             return "\n".join(file_list)
@@ -149,6 +164,8 @@ class LocalReadFileTool(BaseTool):
 
     args_schema: Type[BaseModel] = ReadFileInput
 
+    max_chars_to_return: int = 12000
+
     def _run(
         self,
         file_path: str
@@ -181,6 +198,13 @@ class LocalReadFileTool(BaseTool):
             ) as f:
 
                 content = f.read()
+
+            if len(content) > self.max_chars_to_return:
+                content = (
+                    content[:self.max_chars_to_return]
+                    + "\n\n... Ausgabe gekürzt wegen Größenlimit. "
+                    + "Bitte gezielt weitere Dateien oder Abschnitte lesen."
+                )
 
             publish_progress(
                 f"local_read_file finished: {filename}"

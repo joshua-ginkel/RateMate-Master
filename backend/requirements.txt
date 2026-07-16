@@ -21,3 +21,10 @@ chromadb
 sentence-transformers
 tiktoken
 litellm
+
+PyPDF2
+
+# UMAP Visualization
+umap-learn
+scikit-learn
+plotly

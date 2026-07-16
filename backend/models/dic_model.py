@@ -21,7 +21,7 @@ class Concern(BaseModel):
     )
     priority: str = Field(
         "low", 
-        description="Priorität des Bedenkens. Erlaubte Werte: 'high', 'medium', 'low'."
+        description="Priorität des Bedenkens. Erlaubte Werte: 'high', 'medium', 'low'. Verwende KEINE anderen Werte wie 'critical', 'urgent' usw."
     )
 
 class DICResult(BaseModel):

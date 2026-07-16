@@ -69,10 +69,7 @@ class RepositoryService:
         )
 
         await log("Starting repository cloning...")
-        print("===================================")
-        print("GIT CLONE EXECUTION STARTED")
-        print(f"repository={repository_url}")
-        print("===================================")
+        print(f"[REPOSITORY] Clone started: {repository_url}")
 
         start_time = time.perf_counter()
 
@@ -95,20 +92,12 @@ class RepositoryService:
         )
 
         await log("Repository cloning completed")
-        print("===================================")
-        print(
-            f"GIT CLONE FINISHED "
-            f"({duration:.2f}s)"
-        )
-        print("===================================")
-
-        if stdout:
-            print(stdout.decode())
-
-        if stderr:
-            print(stderr.decode())
+        print(f"[REPOSITORY] Clone finished in {duration:.2f}s")
 
         if process.returncode != 0:
+
+            if stderr:
+                print(stderr.decode())
 
             shutil.rmtree(
                 workspace_path,
@@ -136,12 +125,7 @@ class RepositoryService:
                     pass
                     
         await log("Calculating repository size...")
-        print("===================================")
-        print(
-            f"Repository Size: "
-            f"{repo_size / 1024 / 1024:.2f} MB"
-        )
-        print("===================================")
+        print(f"[REPOSITORY] Clone size: {repo_size / 1024 / 1024:.2f} MB")
         await log(f"Repository size calculated: {repo_size / 1024 / 1024:.2f} MB")
         return CloneRepositoryResponse(
             workspace_id=workspace_id,

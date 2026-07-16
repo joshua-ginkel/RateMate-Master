@@ -37,22 +37,6 @@ services:
     volumes:
       - postgres_data:/var/lib/postgresql/data
 
-  #mcp-git:
-   #image: node:20
-    #container_name: mcp-git-server
-    #working_dir: /app
-    #volumes:
-    #  - ./mcp/git:/app
-    #  - ./workspaces:/repos
-    #ports:
-    #  - "3001:3001"
-    #command: >
-    #  sh -c "npm install &&
-    #         npm run start"
-    #environment:
-    #  - MCP_ROOT=/repos
-    #  - PORT=3001
-
   frontend:
     container_name: frontend
     build:

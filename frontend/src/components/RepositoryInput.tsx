@@ -10,7 +10,7 @@ export default function RepositoryInput({
 
   return (
     <input
-      type="text"
+      type="url"
       placeholder="GitHub or GitLab Repository URL"
       value={value}
       onChange={(e) => onChange(e.target.value)}
