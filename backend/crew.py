@@ -60,6 +60,7 @@ class DriverSolutionTemplate(BaseModel):
     consRisks: List[str] = Field(default_factory=list, description="Cons and risks")
     assumptionsQuantifications: List[str] = Field(default_factory=list, description="Assumptions and quantifications")
     tradeOffs: List[str] = Field(default_factory=list, description="Trade-offs")
+    relevantCodePassages: List[str] = Field(default_factory=list, description="Relevant code passages supporting the solution")
     solutionAdequacy: str = Field(..., description="Rating: 'NO', 'PARTIAL', or 'FULL' Solution Adequacy")
     adequacyNotes: str = Field(..., description="Rationale for the rating")
 

@@ -73,11 +73,67 @@ class RagService:
 
         chunks = []
         for doc in documents:
-            split = splitter.create_documents([doc["text"]])
+            text = doc["text"]
+            print("\n" + "=" * 80)
+            print(f"[RAG SERVICE] Verarbeite Datei: {doc['path']}")
+            print(f"[RAG SERVICE] Dateigröße: {len(text)} Zeichen")
+            print("=" * 80)
+            
+            split = splitter.create_documents([text])
+            print(f"[RAG SERVICE] Anzahl Chunks erstellt: {len(split)}")
+            
+            # Berechne die Zeichenpositionen jeder Chunk-Grenze
+            # Um Overlap korrekt zu handhaben, berechnen wir die Position jedes Chunks
+            current_pos = 0
             for index, s in enumerate(split):
                 s.metadata["file_path"] = doc["path"]
                 s.metadata["chunk_index"] = index
+                
+                chunk_content = s.page_content
+                
+                print(f"\n[RAG SERVICE] Chunk {index + 1}:")
+                print(f"[RAG SERVICE]   chunk_content length: {len(chunk_content)}")
+                print(f"[RAG SERVICE]   chunk_content preview (first 100 chars): {chunk_content[:100]}")
+                print(f"[RAG SERVICE]   current_pos (Startsuche): {current_pos}")
+                
+                # Finde den Chunk ab der aktuellen Position (nicht vom Anfang des Textes)
+                # Das verhindert, dass bei Overlaps der falsche Chunk gefunden wird
+                search_start = max(0, current_pos - 100)  # Kleiner Puffer für Overlap
+                start_pos = text.find(chunk_content, search_start)
+                
+                print(f"[RAG SERVICE]   search_start: {search_start}")
+                print(f"[RAG SERVICE]   start_pos im Originaltext: {start_pos}")
+                
+                # Zeilennummern berechnen
+                if start_pos >= 0:
+                    text_before = text[:start_pos]
+                    start_line = text_before.count('\n') + 1
+                    
+                    # Berechne end_line basierend auf der Anzahl der Zeilenumbrüche im Chunk
+                    end_line = start_line + chunk_content.count('\n')
+                    
+                    print(f"[RAG SERVICE]   start_line: {start_line}")
+                    print(f"[RAG SERVICE]   end_line: {end_line}")
+                    print(f"[RAG SERVICE]   Zeilen im Chunk: {chunk_content.count(chr(10)) + 1}")
+                                        
+                    # Aktualisiere current_pos für den nächsten Chunk
+                    # WICHTIG: Verwende start_pos + len(chunk_content), nicht current_pos + len(chunk_content)
+                    current_pos = start_pos + len(chunk_content)
+                    print(f"[RAG SERVICE]   current_pos aktualisiert auf: {current_pos}")
+                else:
+                    print(f"[RAG SERVICE]   WARNING: Chunk nicht im Originaltext gefunden!")
+                    s.metadata["start_line"] = 1
+                    s.metadata["end_line"] = 1
+                    
+                    # Fallback: berechne current_pos basierend auf chunk_index
+                    # Jeder Chunk hat einen Overlap von 200 Zeichen
+                    if index > 0:
+                        prev_chunk = split[index - 1]
+                        current_pos = current_pos + len(prev_chunk.page_content) - 200  # Overlap subtrahieren
+                        print(f"[RAG SERVICE]   Fallback current_pos: {current_pos}")
+            
             chunks.extend(split)
+            print(f"[RAG SERVICE] Gesamt-Chunks bis jetzt: {len(chunks)}")
 
         await log(f"{len(chunks)} Chunks created")
 
@@ -211,6 +267,17 @@ class RagService:
             s.metadata["file_path"] = str(doc_path.name)  # oder str(doc_path)
             s.metadata["chunk_index"] = index
             s.metadata["source"] = "documentation"
+            # Zeilennummern für den Chunk berechnen
+            chunk_content = s.page_content
+            
+            # Debug: Zeige den Chunk-Inhalt an
+            print(f"[RAG SERVICE] Dokumentation Chunk {index + 1}:")
+            print(f"[RAG SERVICE]   chunk_content length: {len(chunk_content)}")
+            print(f"[RAG SERVICE]   chunk_content preview (first 100 chars): {chunk_content[:100]}")
+            
+            # Finde den Chunk im Originaltext
+            start_pos = text.find(chunk_content)
+            print(f"[RAG SERVICE]   start_pos im Originaltext: {start_pos}")
             
         await log(f"{len(docs)} Chunks aus Dokumentation erstellt")
         
@@ -279,7 +346,8 @@ class RagService:
             splitter = RecursiveCharacterTextSplitter(chunk_size=1500, chunk_overlap=200)
             chunks = []
             for doc in documents:
-                split_docs = splitter.create_documents([doc["text"]])
+                text = doc["text"]
+                split_docs = splitter.create_documents([text])
                 for index, s in enumerate(split_docs):
                     s.metadata["file_path"] = doc["path"]
                     s.metadata["source"] = doc["source"]

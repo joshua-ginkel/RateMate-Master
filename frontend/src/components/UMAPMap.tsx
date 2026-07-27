@@ -1,6 +1,10 @@
-import React, { useEffect, useState, useCallback } from "react";
+import React, { useEffect, useState, useCallback, forwardRef, useImperativeHandle } from "react";
 import { UMAPPoint, getUMAPVisualization } from "../services/api";
 import Plot from 'react-plotly.js';
+
+export interface UMAPMapRef {
+  fetchUMAP: (isRefresh: boolean) => Promise<void>;
+}
 
 interface UMAPMapProps {
   workspaceId: string;
@@ -10,13 +14,13 @@ interface UMAPMapProps {
   workflowStatus?: "idle" | "running" | "success" | "error";
 }
 
-export default function UMAPMap({ 
-  workspaceId, 
-  nNeighbors = 15, 
+const UMAPMap = forwardRef<UMAPMapRef, UMAPMapProps>(function UMAPMap({
+  workspaceId,
+  nNeighbors = 15,
   maxPoints = 500,
   height = 600,
   workflowStatus
-}: UMAPMapProps) {
+}: UMAPMapProps, ref) {
   const [points, setPoints] = useState<UMAPPoint[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
   const [refreshing, setRefreshing] = useState<boolean>(false);
@@ -31,7 +35,7 @@ export default function UMAPMap({
         setLoading(true);
       }
       setError(null);
-      
+
       const data = await getUMAPVisualization(workspaceId, nNeighbors, maxPoints);
       setPoints(data.points);
     } catch (err: any) {
@@ -41,6 +45,10 @@ export default function UMAPMap({
       setRefreshing(false);
     }
   }, [workspaceId, nNeighbors, maxPoints]);
+
+  useImperativeHandle(ref, () => ({
+    fetchUMAP
+  }), [fetchUMAP]);
 
   // TRIGGERN DEN NEUSTART, SOBALD DER WORKFLOW FERTIG (ODER INITIAL IDLE) IST
   useEffect(() => {
@@ -115,10 +123,10 @@ export default function UMAPMap({
   }
 
   const layout = {
-    title: {
+    /* title: {
       text: "Stabile RAG-Vektor-Karte",
       font: { size: 18 }
-    },
+    }, */
     xaxis: { title: "Dimension 1" },
     yaxis: { title: "Dimension 2" },
     hovermode: "closest" as const,
@@ -135,9 +143,9 @@ export default function UMAPMap({
 
   if (loading) {
     return (
-      <div style={{ 
-        padding: "20px", 
-        border: "1px solid #ddd", 
+      <div style={{
+        padding: "20px",
+        border: "1px solid #ddd",
         borderRadius: "8px",
         textAlign: "center",
         minHeight: height,
@@ -153,15 +161,15 @@ export default function UMAPMap({
 
   if (error) {
     return (
-      <div style={{ 
-        padding: "20px", 
-        border: "1px solid #f44336", 
+      <div style={{
+        padding: "20px",
+        border: "1px solid #f44336",
         borderRadius: "8px",
         backgroundColor: "#ffebee",
         color: "#c62828"
       }}>
         <p>Fehler: {error}</p>
-        <button 
+        <button
           onClick={() => fetchUMAP(false)}
           style={{
             marginTop: "10px",
@@ -181,9 +189,9 @@ export default function UMAPMap({
 
   if (points.length === 0) {
     return (
-      <div style={{ 
-        padding: "20px", 
-        border: "1px solid #ddd", 
+      <div style={{
+        padding: "20px",
+        border: "1px solid #ddd",
         borderRadius: "8px",
         textAlign: "center"
       }}>
@@ -193,24 +201,24 @@ export default function UMAPMap({
   }
 
   return (
-    <div style={{ 
-      padding: "15px", 
-      border: "1px solid #eee", 
-      borderRadius: "12px", 
+    <div style={{
+      padding: "15px",
+      border: "1px solid #eee",
+      borderRadius: "12px",
       backgroundColor: "#fff",
       boxShadow: "0 2px 8px rgba(0,0,0,0.05)"
     }}>
-      <div style={{ 
-        display: "flex", 
-        justifyContent: "space-between", 
-        alignItems: "center", 
+      <div style={{
+        display: "flex",
+        justifyContent: "space-between",
+        alignItems: "center",
         marginBottom: "10px",
         padding: "0 5px"
       }}>
         <span style={{ fontSize: "12px", color: "#666" }}>
           Visualisierte Chunks: <strong>{points.length}</strong>
         </span>
-        <button 
+        <button
           onClick={() => fetchUMAP(true)}
           disabled={refreshing}
           style={{
@@ -264,3 +272,7 @@ export default function UMAPMap({
     </div>
   );
 }
+);
+
+export default UMAPMap;
+

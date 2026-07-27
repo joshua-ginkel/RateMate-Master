@@ -1,4 +1,5 @@
 import React, { useState } from "react";
+import EditableField from "./EditableField";
 
 export interface Concern {
   title: string;
@@ -14,9 +15,6 @@ type ConcernCardProps = {
 };
 
 export default function ConcernCard({ concern, index, onSaveField, isEditable }: ConcernCardProps) {
-  const [editingField, setEditingField] = useState<keyof Concern | null>(null);
-  const [editValue, setEditValue] = useState<string>("");
-
   const getPriorityColor = (priority: string) => {
     switch (priority?.toLowerCase()) {
       case "high":
@@ -30,39 +28,10 @@ export default function ConcernCard({ concern, index, onSaveField, isEditable }:
 
   const colors = getPriorityColor(concern.priority);
 
-  const startEditing = (field: keyof Concern, currentValue: string) => {
+  const handleSaveField = async (field: keyof Concern, value: string) => {
     if (!isEditable) return;
-    setEditingField(field);
-    setEditValue(currentValue || "");
-  };
-
-  const handleBlurOrSave = async (field: keyof Concern, value: string) => {
-    setEditingField(null);
     if (concern[field] === value) return;
     await onSaveField(index, field, value);
-  };
-
-  const renderClickableWrapper = (field: keyof Concern, currentValue: string, children: React.ReactNode, minHeight = "auto") => {
-    if (!isEditable) return children;
-    return (
-      <div
-        onDoubleClick={() => startEditing(field, currentValue)}
-        title="Doppelklick zum Bearbeiten"
-        style={{
-          cursor: "pointer",
-          borderRadius: "4px",
-          padding: "2px 4px",
-          margin: "-2px -4px",
-          transition: "background-color 0.15s",
-          minHeight,
-          width: "100%"
-        }}
-        onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = "rgba(0, 0, 0, 0.04)")}
-        onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = "transparent")}
-      >
-        {children}
-      </div>
-    );
   };
 
   return (
@@ -83,67 +52,38 @@ export default function ConcernCard({ concern, index, onSaveField, isEditable }:
         
         {/* TITLE */}
         <div style={{ fontWeight: 700, fontSize: "16px", color: "#222", flex: 1 }}>
-          {editingField === "title" ? (
-            <input
-              value={editValue}
-              onChange={(e) => setEditValue(e.target.value)}
-              onBlur={() => handleBlurOrSave("title", editValue)}
-              onKeyDown={(e) => e.key === "Enter" && handleBlurOrSave("title", editValue)}
-              autoFocus
-              style={inlineInputStyle}
-            />
-          ) : (
-            renderClickableWrapper("title", concern.title, <span>{concern.title}</span>)
-          )}
+          <EditableField
+            value={concern.title}
+            onSave={(value) => handleSaveField("title", value)}
+            disabled={!isEditable}
+          />
         </div>
 
         {/* PRIORITY */}
         <div>
-          {editingField === "priority" ? (
-            <select
-              value={editValue.toLowerCase()}
-              onChange={(e) => {
-                setEditValue(e.target.value);
-                handleBlurOrSave("priority", e.target.value);
-              }}
-              onBlur={() => setEditingField(null)}
-              autoFocus
-              style={inlineSelectStyle}
-            >
-              <option value="low">LOW</option>
-              <option value="medium">MEDIUM</option>
-              <option value="high">HIGH</option>
-            </select>
-          ) : (
-            renderClickableWrapper(
-              "priority",
-              concern.priority,
-              <div style={{ background: colors.badge, color: "white", padding: "4px 10px", borderRadius: "999px", fontSize: "12px", fontWeight: "bold", whiteSpace: "nowrap" }}>
-                {concern.priority.toUpperCase()}
-              </div>
-            )
-          )}
+          <EditableField
+            value={concern.priority}
+            onSave={(value) => handleSaveField("priority", value)}
+            type="select"
+            disabled={!isEditable}
+            options={[
+              { label: "LOW", value: "low" },
+              { label: "MEDIUM", value: "medium" },
+              { label: "HIGH", value: "high" }
+            ]}
+          />
         </div>
       </div>
 
       {/* Description */}
       <div style={{ color: "#444", lineHeight: 1.5, fontSize: "14px", whiteSpace: "pre-wrap" }}>
-        {editingField === "description" ? (
-          <textarea
-            value={editValue}
-            onChange={(e) => setEditValue(e.target.value)}
-            onBlur={() => handleBlurOrSave("description", editValue)}
-            autoFocus
-            style={inlineTextareaStyle}
-          />
-        ) : (
-          renderClickableWrapper(
-            "description",
-            concern.description,
-            <div>{concern.description || <span style={{ color: "#9ca3af", fontStyle: "italic" }}>Keine Beschreibung.</span>}</div>,
-            "34px"
-          )
-        )}
+        <EditableField
+          value={concern.description}
+          onSave={(value) => handleSaveField("description", value)}
+          type="textarea"
+          minHeight="60px"
+          disabled={!isEditable}
+        />
       </div>
     </div>
   );

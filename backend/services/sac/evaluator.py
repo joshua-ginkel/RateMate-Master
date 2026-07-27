@@ -12,8 +12,10 @@ WORKSPACES_DIR = "./workspaces"
 class SACEvaluator:
     async def evaluate_sac(self, workspace_id: str, stakeholders: Optional[List] = None) -> Dict[str, Any]:
         workspace_path = os.path.join(WORKSPACES_DIR, workspace_id)
-        repo_path = os.path.join(workspace_path, "repo")
+        repo_path = os.path.join(workspace_path, "repository")
         drivers_json_path = os.path.join(workspace_path, "architecture_drivers.json")
+        
+        print(f"[SAC] repo_path: {repo_path}")
         
         if not os.path.exists(drivers_json_path):
             raise FileNotFoundError("iSAQB-Treiber fehlen! Bitte lade die DIC-JSON-Datei hoch oder durchlaufe den DIC-Schritt.")
@@ -76,8 +78,8 @@ class SACEvaluator:
                     for tool in getattr(a, "tools", []):
                         if getattr(tool, "name", None) == "rag_search":
                             tool.workspace_id = workspace_id
-                
                 result = await isolated_crew.kickoff_async(inputs=inputs)
+                print(result)
                 raw_output = getattr(result, "raw", "")
                 
                 if role == "architect":
@@ -108,16 +110,35 @@ class SACEvaluator:
             "external_validator_notes": external_validator_notes
         }
 
-    async def evaluate_driver_solutions(self, workspace_id: str, stakeholders: Optional[List] = None, driver_index: int = 0) -> Dict[str, Any]:
+    async def evaluate_driver_solutions(self, workspace_id: str, stakeholders: Optional[List] = None, driver_index: int = 0, feedback: Optional[str] = None) -> Dict[str, Any]:
+        print("\n" + "="*80)
+        print(f"[EVALUATOR] evaluate_driver_solutions START")
+        print(f"[EVALUATOR] workspace_id: {workspace_id}")
+        print(f"[EVALUATOR] driver_index: {driver_index}")
+        print(f"[EVALUATOR] feedback: {feedback}")
+        print(f"[EVALUATOR] stakeholders: {stakeholders}")
+        print("="*80)
+        
         workspace_path = os.path.join(WORKSPACES_DIR, workspace_id)
         repo_path = os.path.join(workspace_path, "repo")
         drivers_json_path = os.path.join(workspace_path, "architecture_drivers.json")
+        
+        print(f"[EVALUATOR] workspace_path: {workspace_path}")
+        print(f"[EVALUATOR] repo_path: {repo_path}")
+        print(f"[EVALUATOR] drivers_json_path: {drivers_json_path}")
+        
+        # Prüfe, ob repo_path existiert
+        if not os.path.exists(repo_path):
+            print(f"[EVALUATOR] WARNING: repo_path existiert nicht: {repo_path}")
+            print(f"[EVALUATOR] Verfügbare Verzeichnisse in workspace_path: {os.listdir(workspace_path) if os.path.exists(workspace_path) else 'workspace_path existiert nicht'}")
         
         if not os.path.exists(drivers_json_path):
             raise FileNotFoundError("iSAQB-Treiber fehlen! Bitte lade die DIC-JSON-Datei hoch oder durchlaufe den DIC-Schritt.")
 
         with open(drivers_json_path, "r") as f:
             drivers_data = json.load(f)
+        
+        print(f"[EVALUATOR] drivers_data loaded: {type(drivers_data)}")
         
         # Handle both dict with "drivers" key and direct list format
         if isinstance(drivers_data, dict):
@@ -126,6 +147,8 @@ class SACEvaluator:
             drivers_list = drivers_data
         else:
             drivers_list = []
+        
+        print(f"[EVALUATOR] drivers_list length: {len(drivers_list)}")
         
         priority_order = {"high": 0, "medium": 1, "low": 2}
         
@@ -137,7 +160,10 @@ class SACEvaluator:
                 d["priority"] = "medium"
         drivers_list.sort(key=lambda d: priority_order.get(d.get("priority"), 1))
         
+        print(f"[EVALUATOR] drivers_list sorted by priority")
+        
         if driver_index >= len(drivers_list):
+            print(f"[EVALUATOR] driver_index >= len(drivers_list), returning empty result")
             return {
                 "driver_solutions": [],
                 "completed": True,
@@ -146,7 +172,9 @@ class SACEvaluator:
             }
         
         current_driver = drivers_list[driver_index]
+        print(f"[EVALUATOR] current_driver: {current_driver.get('driverName')}")
         drivers_content = json.dumps({"drivers": [current_driver]}, ensure_ascii=False)
+        print(f"[EVALUATOR] drivers_content length: {len(drivers_content)}")
 
         manager: AppCrewManager = AppCrewManager()
         driver_solutions = []
@@ -191,19 +219,36 @@ class SACEvaluator:
                     "topic": "Driver Solution Evaluation"
                 }
                 
+                print(f"[EVALUATOR] Calling isolated_crew.kickoff_async for role '{role}'...")
+                print(f"[EVALUATOR] inputs keys: {inputs.keys()}")
+                print(f"[EVALUATOR] architecture_drivers length: {len(drivers_content)}")
+                
+                # Feedback hinzufügen, wenn vorhanden
+                if feedback:
+                    inputs["feedback"] = feedback
+                
                 result = await isolated_crew.kickoff_async(inputs=inputs)
+                
+                print(f"[EVALUATOR] result received for role '{role}'")
+                print(f"[EVALUATOR] result type: {type(result)}")
+                print(f"[EVALUATOR] result.raw: {getattr(result, 'raw', 'N/A')[:200]}...")
                 
                 pydantic_output = getattr(result, "pydantic", None)
                 if pydantic_output and hasattr(pydantic_output, "driver_solutions"):
                     solutions = [s.model_dump() for s in pydantic_output.driver_solutions]
+                    print(f"[EVALUATOR] pydantic solutions: {len(solutions)}")
                     driver_solutions.extend(solutions)
                 else:
                     raw = getattr(result, "raw", "{}")
+                    print(f"[EVALUATOR] no pydantic output, trying to parse raw JSON...")
                     json_match = re.search(r"(\{.*\"driver_solutions\".*\})", raw, re.DOTALL)
                     if json_match:
                         parsed = json.loads(json_match.group(1), strict=False)
                         solutions = parsed.get("driver_solutions", [])
+                        print(f"[EVALUATOR] parsed solutions: {len(solutions)}")
                         driver_solutions.extend(solutions)
+                    else:
+                        print(f"[EVALUATOR] WARNING: No driver_solutions found in raw output!")
                 
                 await log_progress(f"Driver Solution Evaluation: Agent für Rolle '{role}' abgeschlossen.")
         else:
@@ -239,23 +284,43 @@ class SACEvaluator:
                 "topic": "Driver Solution Evaluation"
             }
             
+            print(f"[EVALUATOR] Calling isolated_crew.kickoff_async for judge_agent...")
+            print(f"[EVALUATOR] inputs keys: {inputs.keys()}")
+            print(f"[EVALUATOR] architecture_drivers length: {len(drivers_content)}")
+            
+            # Feedback hinzufügen, wenn vorhanden
+            if feedback:
+                inputs["feedback"] = feedback
+            
             result = await isolated_crew.kickoff_async(inputs=inputs)
+            
+            print(f"[EVALUATOR] result received for judge_agent")
+            print(f"[EVALUATOR] result type: {type(result)}")
+            print(f"[EVALUATOR] result.raw: {getattr(result, 'raw', 'N/A')[:200]}...")
             
             pydantic_output = getattr(result, "pydantic", None)
             if pydantic_output and hasattr(pydantic_output, "driver_solutions"):
                 solutions = [s.model_dump() for s in pydantic_output.driver_solutions]
+                print(f"[EVALUATOR] pydantic solutions: {len(solutions)}")
                 driver_solutions.extend(solutions)
             else:
                 raw = getattr(result, "raw", "{}")
+                print(f"[EVALUATOR] no pydantic output, trying to parse raw JSON...")
                 json_match = re.search(r"(\{.*\"driver_solutions\".*\})", raw, re.DOTALL)
                 if json_match:
                     parsed = json.loads(json_match.group(1), strict=False)
                     solutions = parsed.get("driver_solutions", [])
+                    print(f"[EVALUATOR] parsed solutions: {len(solutions)}")
                     driver_solutions.extend(solutions)
+                else:
+                    print(f"[EVALUATOR] WARNING: No driver_solutions found in raw output!")
             
             await log_progress(f"Driver Solution Evaluation: Agent für Rolle '{role}' abgeschlossen.")
         
         completed = (driver_index + 1) >= len(drivers_list)
+        print(f"[EVALUATOR] completed: {completed}")
+        print(f"[EVALUATOR] total driver_solutions: {len(driver_solutions)}")
+        print("="*80 + "\n")
         
         return {
             "driver_solutions": driver_solutions,

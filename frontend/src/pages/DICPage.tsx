@@ -4,7 +4,8 @@ import RepositoryInput from "../components/RepositoryInput";
 import FileUpload from "../components/FileUpload";
 import StakeholderCard from "../components/StakeholderCard";
 import ConcernList from "../components/ConcernList";
-import ArchitectureDriversTable, { ArchitectureDriver } from "../components/ArchitectureDriversTable"; 
+import ArchitectureDriversTable, { ArchitectureDriver } from "../components/ArchitectureDriversTable";
+import CollapsibleArchitectureDriver from "../components/CollapsibleArchitectureDriver";
 
 import {
   cloneRepository,
@@ -49,6 +50,21 @@ export default function DICPage({
   const [currentStep, setCurrentStep] = useState<string>("");
 
   const [isGeneratingDrivers, setIsGeneratingDrivers] = useState(false);
+
+  // Expand/Collapse State for Architecture Drivers (DIC Page)
+  const [expandedDriverIds, setExpandedDriverIds] = useState<Set<string>>(new Set());
+
+  const toggleDriverExpansion = (driverId: string) => {
+    setExpandedDriverIds(prev => {
+      const next = new Set(prev);
+      if (next.has(driverId)) {
+        next.delete(driverId);
+      } else {
+        next.add(driverId);
+      }
+      return next;
+    });
+  };
 
   const [stakeholders, setStakeholders] = useState<Stakeholder[]>(
     stakeholderNames.map((name) => ({
@@ -400,7 +416,23 @@ export default function DICPage({
         </button>
       </div>
 
-      <ArchitectureDriversTable drivers={architectureDrivers} onDriversChange={onPersistArchitectureDrivers} />
+      <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
+        {architectureDrivers.map((driver) => (
+          <CollapsibleArchitectureDriver
+            key={driver.driverId}
+            driver={driver}
+            isSelected={false}
+            isExpanded={expandedDriverIds.has(driver.driverId)}
+            onSelect={() => {}}
+            onToggleExpand={() => toggleDriverExpansion(driver.driverId)}
+            onDelete={(driverId) => {
+              const nextDrivers = architectureDrivers.filter(d => d.driverId !== driverId);
+              onPersistArchitectureDrivers?.(nextDrivers);
+            }}
+            disabled={isGeneratingDrivers}
+          />
+        ))}
+      </div>
 
       <style>{`
         @keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }

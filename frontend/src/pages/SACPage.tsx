@@ -1,8 +1,11 @@
 import React, { useEffect, useState, useRef } from "react";
 import FileUpload from "../components/FileUpload";
-import ArchitectureDriversTable, { ArchitectureDriver } from "../components/ArchitectureDriversTable";
+import { ArchitectureDriver } from "../components/ArchitectureDriversTable";
 import StakeholderModeSelector, { StakeholderMode } from "../components/StakeholderModeSelector";
-import { evaluateWorkspace, evaluateDriverSolutions, getProgressStreamUrl, uploadWorkspaceFiles, getWorkspaceDrivers, getWorkspaceDocumentUrl, crawlDocumentUrl, chat, checkDocumentExists, getRepositoryFiles } from "../services/api";
+import CollapsibleArchitectureDriver from "../components/CollapsibleArchitectureDriver";
+import { evaluateWorkspace, evaluateDriverSolutions, getProgressStreamUrl, uploadWorkspaceFiles, getWorkspaceDrivers, getWorkspaceDocumentUrl, crawlDocumentUrl, chat, checkDocumentExists, getRepositoryFiles, getCrawlUrl, getProxyWebsiteUrl } from "../services/api";
+import CollapsibleDriverSolution from "../components/CollapsibleDriverSolution";
+import ChatInterface from "../components/Chat";
 
 interface SACPageProps {
   workspaceId: string;
@@ -25,13 +28,13 @@ interface SACStakeholder {
   notes: string;
 }
 
-export default function SACPage({ 
-  workspaceId, 
-  docFiles, 
-  setDocFiles, 
-  dicFiles, 
-  setDicFiles, 
-  architectureDrivers, 
+export default function SACPage({
+  workspaceId,
+  docFiles,
+  setDocFiles,
+  dicFiles,
+  setDicFiles,
+  architectureDrivers,
   setArchitectureDrivers,
   onPersistArchitectureDrivers,
   hasDocument,
@@ -39,9 +42,6 @@ export default function SACPage({
   showWorkflowLogs = true
 }: SACPageProps) {
   const [localHasDocument, setHasDocument] = useState<boolean>(false);
-  const [crawlUrl, setCrawlUrl] = useState<string>(
-    ""
-  );
 
   // Logging & Status
   const [progressMessages, setProgressMessages] = useState<string[]>([]);
@@ -63,6 +63,11 @@ export default function SACPage({
     { id: "external_validator", name: "External Validator", mode: "ignored", notes: "" },
   ]);
 
+  // State für Crawl-URL (für direkte Anzeige der Website)
+  const [crawlUrl, setCrawlUrl] = useState<string>("");
+  const [displayUrl, setDisplayUrl] = useState<string>("");
+  const [proxyUrl, setProxyUrl] = useState<string>("");
+
   // Prüfen, ob mindestens ein Stakeholder simuliert ist
   const hasSimulatedStakeholders = stakeholders.some(s => s.mode === "simulated");
 
@@ -82,17 +87,36 @@ export default function SACPage({
     steps: string[];
     prosOpportunities: string[];
     consRisks: string[];
+    relevantCodePassages: string[];
   }>>([]);
-  
+
   // Iterative Evaluation State
   const [currentDriverIndex, setCurrentDriverIndex] = useState<number>(0);
   const [totalDrivers, setTotalDrivers] = useState<number>(0);
   const [feedbackText, setFeedbackText] = useState<string>("");
   const [isIterativeEvaluation, setIsIterativeEvaluation] = useState<boolean>(false);
 
+  // Expand/Collapse State for Driver Solutions
+  const [expandedDrivers, setExpandedDrivers] = useState<Set<string>>(new Set());
+
+  const toggleDriverExpansion = (driverId: string) => {
+    setExpandedDrivers(prev => {
+      const next = new Set(prev);
+      if (next.has(driverId)) {
+        next.delete(driverId);
+      } else {
+        next.add(driverId);
+      }
+      return next;
+    });
+  };
+
+  // State für ausgewählten iSAQB Treiber
+  const [selectedDriverId, setSelectedDriverId] = useState<string | null>(null);
+
   // Chat State
   const [chatInput, setChatInput] = useState<string>("");
-  const [chatMessages, setChatMessages] = useState<Array<{role: "user" | "assistant", content: string, timestamp: string}>>([]);
+  const [chatMessages, setChatMessages] = useState<Array<{ role: "user" | "assistant", content: string, timestamp: string }>>([]);
   const [isChatLoading, setIsChatLoading] = useState<boolean>(false);
 
   // State für Dokumentationsanzeige (PDF vs HTML)
@@ -102,7 +126,7 @@ export default function SACPage({
   // 1. INITIALER LOAD: Prüfen, ob bereits Daten im Workspace liegen
   useEffect(() => {
     if (!workspaceId) return;
-    
+
     getWorkspaceDrivers(workspaceId).then((data) => {
       if (data && data.length > 0) setArchitectureDrivers(data);
     });
@@ -111,19 +135,45 @@ export default function SACPage({
     // und ob HTML-Dateien vorhanden sind
     Promise.all([
       checkDocumentExists(workspaceId),
-      getRepositoryFiles(workspaceId)
-    ]).then(([docExists, repoData]) => {
+      getRepositoryFiles(workspaceId),
+      getCrawlUrl(workspaceId)
+    ]).then(([docExists, repoData, crawlUrl]) => {
       setHasDocument(docExists);
-      
+
       const hasHtml = (repoData.uploaded_files || []).some((f: string) => f.toLowerCase().endsWith(".html"));
       setHasHtmlFiles(hasHtml);
-      
+
       // Wenn nur HTML vorhanden ist, auf HTML-View umstellen
       if (hasHtml && !docExists) {
         setDocViewMode("html");
       }
+
+      // Crawl-URL setzen für direkte Anzeige
+      if (crawlUrl) {
+        console.log("[SAC] Crawl-URL geladen:", crawlUrl);
+        setCrawlUrl(crawlUrl);
+        setDisplayUrl(crawlUrl);
+        // Proxy-URL setzen für iframe-Anzeige
+        setProxyUrl(getProxyWebsiteUrl(workspaceId));
+      }
     });
   }, [workspaceId, setArchitectureDrivers]);
+
+  // 1b. RELOAD CRAWL-URL BEIM BETRETEN DER SEITE (z.B. nach Wechsel von DIC zu SAC)
+  useEffect(() => {
+    if (!workspaceId) return;
+
+    // Crawl-URL neu laden, falls sie nachträglich verfügbar ist
+    getCrawlUrl(workspaceId).then((crawlUrl) => {
+      if (crawlUrl) {
+        console.log("[SAC] Crawl-URL nachgeladen:", crawlUrl);
+        setCrawlUrl(crawlUrl);
+        setDisplayUrl(crawlUrl);
+        // Proxy-URL setzen für iframe-Anzeige
+        setProxyUrl(getProxyWebsiteUrl(workspaceId));
+      }
+    });
+  }, []);
 
   // 2. AUTOMATISCHER UPLOAD BEI DATEIAUSWAHL (Nutzt jetzt die globalen Props)
   useEffect(() => {
@@ -136,7 +186,7 @@ export default function SACPage({
         setProcessStatus("running");
 
         await uploadWorkspaceFiles(workspaceId, docFiles[0], hasDriversFromDIC ? undefined : dicFiles[0]);
-        
+
         // Prüfen, ob Dokumentation existiert
         const docExists = await checkDocumentExists(workspaceId);
         setHasDocument(docExists);
@@ -200,6 +250,35 @@ export default function SACPage({
     }
   }, [progressMessages]);
 
+  // Handler zum Aktualisieren von Driver Solutions
+  const updateDriverSolution = (driverId: string, field: string, value: string) => {
+    if (isEvaluating || isUploading || isCrawling) return;
+
+    const nextSolutions = [...driverSolutions];
+    const driverIndex = nextSolutions.findIndex(ds => ds.driverId === driverId);
+    if (driverIndex === -1) return;
+
+    // Support for nested fields like steps.0, prosOpportunities.1, etc.
+    if (field.includes(".")) {
+      const [arrayField, index] = field.split(".");
+      const driverSolution = nextSolutions[driverIndex];
+      const arrayValue = driverSolution[arrayField as keyof typeof driverSolution] as string[];
+      const newArray = [...arrayValue];
+      newArray[parseInt(index)] = value;
+      nextSolutions[driverIndex] = {
+        ...driverSolution,
+        [arrayField]: newArray
+      };
+    } else {
+      nextSolutions[driverIndex] = {
+        ...nextSolutions[driverIndex],
+        [field]: value
+      };
+    }
+
+    setDriverSolutions(nextSolutions);
+  };
+
   // 4. CRAWLER-AUFRUF
   const handleWebCrawl = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -208,14 +287,32 @@ export default function SACPage({
     try {
       setIsCrawling(true);
       setProcessStatus("running");
-      setCurrentStep("Dokumentation wird via Web-Crawler gespiegelt und im RAG-System indexiert...");
+      setCurrentStep("Dokumentation wird gespiegelt...");
 
       await crawlDocumentUrl(workspaceId, crawlUrl);
 
       setHasDocument(true);
+      setHasHtmlFiles(true);
+      setDocViewMode("html");
       setProcessStatus("success");
-      setCurrentStep("Dokumentation erfolgreich gespiegelt und indexiert! Bereit zur Analyse.");
+      setCurrentStep("Dokumentation erfolgreich gespiegelt! Bereit zur RAG-Indexierung.");
+      // Crawl-URL behalten für Anzeige im iframe
+      console.log("[SAC] Crawl abgeschlossen, URL setzen:", crawlUrl);
+      setDisplayUrl(crawlUrl);
+      // Proxy-URL setzen für iframe-Anzeige
+      setProxyUrl(getProxyWebsiteUrl(workspaceId));
+      // Eingabefeld leeren für nächste URL
       setCrawlUrl("");
+
+      // Crawl-URL neu laden, um sicherzustellen, dass der Backend-Endpunkt verfügbar ist
+      setTimeout(async () => {
+        const freshCrawlUrl = await getCrawlUrl(workspaceId);
+        if (freshCrawlUrl) {
+          console.log("[SAC] Crawl-URL nach Crawl neu geladen:", freshCrawlUrl);
+          setDisplayUrl(freshCrawlUrl);
+          setProxyUrl(getProxyWebsiteUrl(workspaceId));
+        }
+      }, 1000);
     } catch (err: any) {
       setProcessStatus("error");
       setCurrentStep("Netzwerkfehler beim Crawling: " + err.message);
@@ -231,11 +328,11 @@ export default function SACPage({
 
     const userMessage = chatInput.trim();
     setChatInput("");
-    
+
     // Benutzer-Nachricht hinzufügen
     const now = new Date();
     const timestamp = now.toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" });
-    
+
     setChatMessages(prev => [...prev, {
       role: "user",
       content: userMessage,
@@ -246,7 +343,7 @@ export default function SACPage({
 
     try {
       const response = await chat(workspaceId, userMessage);
-      
+
       setChatMessages(prev => [...prev, {
         role: "assistant",
         content: response.answer,
@@ -279,12 +376,12 @@ export default function SACPage({
       setEvaluationSeconds(0);
       setProcessStatus("running");
       setCurrentStep("Agenten analysieren Code & Dokumentation. Bitte warten (Dauer ca. 30-60s)...");
-      
+
       // Zuerst die traditionelle Evaluierung - nur für simulated Stakeholder
       const data = await evaluateWorkspace(workspaceId, simulatedStakeholders.map(s => ({ id: s.id, mode: s.mode })));
 
       console.log("[SAC] Evaluation result:", data);
-      
+
       setStakeholders((prev) =>
         prev.map((s) => {
           const notes = data[`${s.id}_notes`];
@@ -304,11 +401,12 @@ export default function SACPage({
           adequacyNotes: ds.adequacyNotes,
           steps: ds.steps,
           prosOpportunities: ds.prosOpportunities,
-          consRisks: ds.consRisks
+          consRisks: ds.consRisks,
+          relevantCodePassages: ds.relevantCodePassages || []
         })));
         setTotalDrivers(driverSolutionsData.total_drivers);
         setCurrentDriverIndex(driverSolutionsData.current_driver_index);
-        
+
         // Wenn nicht alle Treiber verarbeitet wurden, iterative Evaluation starten
         if (!driverSolutionsData.completed && driverSolutionsData.total_drivers > 0) {
           setIsIterativeEvaluation(true);
@@ -331,7 +429,7 @@ export default function SACPage({
       setIsEvaluating(false);
     }
   };
-  
+
   // 6. ITERATIVE EVALUATION FÜR NÄCHSTEN TREIBER
   const handleIterativeEvaluation = async () => {
     if (!workspaceId) return;
@@ -339,16 +437,20 @@ export default function SACPage({
     try {
       setIsEvaluating(true);
       setProcessStatus("running");
-      setCurrentStep(`Evaluiere Treiber ${currentDriverIndex + 1} von ${totalDrivers}...`);
-      
+
+      // Entscheiden, ob gleicher Driver (mit Feedback) oder nächster Driver
+      const driverIndexToEvaluate = feedbackText.trim() ? currentDriverIndex : currentDriverIndex + 1;
+      setCurrentStep(`Evaluiere Treiber ${driverIndexToEvaluate + 1} von ${totalDrivers}...`);
+
       // Bei Iterationen (driver_index > 0) keine Stakeholder übergeben,
       // damit im Backend nur judge_agent verwendet wird
       const driverSolutionsData = await evaluateDriverSolutions(
-        workspaceId, 
-        currentDriverIndex === 0 ? stakeholders.filter(s => s.mode === "simulated").map(s => ({ id: s.id, mode: s.mode })) : undefined, 
-        currentDriverIndex
+        workspaceId,
+        currentDriverIndex === 0 ? stakeholders.filter(s => s.mode === "simulated").map(s => ({ id: s.id, mode: s.mode })) : undefined,
+        driverIndexToEvaluate,
+        feedbackText.trim() || undefined  // Feedback nur übergeben, wenn nicht leer
       );
-      
+
       // Neue Lösungen hinzufügen (oder aktualisieren)
       const newSolutions = driverSolutionsData.driver_solutions.map(ds => ({
         driverName: ds.driverName,
@@ -357,31 +459,44 @@ export default function SACPage({
         adequacyNotes: ds.adequacyNotes,
         steps: ds.steps,
         prosOpportunities: ds.prosOpportunities,
-        consRisks: ds.consRisks
+        consRisks: ds.consRisks,
+        relevantCodePassages: ds.relevantCodePassages || []
       }));
-      
+
       setDriverSolutions(prev => {
         const updated = [...prev];
-        // Ersetze oder füge hinzu
-        const existingIndex = updated.findIndex(s => s.driverId === newSolutions[0]?.driverId);
-        if (existingIndex >= 0) {
-          updated[existingIndex] = newSolutions[0];
-        } else {
-          updated.push(...newSolutions);
-        }
+
+        // Gehe jedes Element der neuen Lösungen einzeln durch
+        newSolutions.forEach(newSol => {
+          const existingIndex = updated.findIndex(s => s.driverId === newSol.driverId);
+
+          if (existingIndex >= 0) {
+            // Wenn der Treiber schon existiert -> aktualisieren (z.B. nach Feedback)
+            updated[existingIndex] = newSol;
+          } else {
+            // Wenn der Treiber neu ist -> hinzufügen
+            updated.push(newSol);
+          }
+        });
+
         return updated;
       });
-      
-      setCurrentDriverIndex(driverSolutionsData.current_driver_index + 1);
+
+      // Index aktualisieren: Wenn Feedback gegeben wurde, bleibt der Index gleich, sonst erhöhen
+      const newIndex = feedbackText.trim() ? currentDriverIndex : driverIndexToEvaluate;
+      setCurrentDriverIndex(newIndex);
       setTotalDrivers(driverSolutionsData.total_drivers);
-      
+
       if (driverSolutionsData.completed) {
         setIsIterativeEvaluation(false);
         setProcessStatus("success");
         setCurrentStep("Alle Treiber erfolgreich evaluiert!");
       } else {
-        setCurrentStep(`Treiber ${driverSolutionsData.current_driver_index + 1} von ${driverSolutionsData.total_drivers} verarbeitet. Weitere Iterationen möglich.`);
+        setCurrentStep(`Treiber ${newIndex + 1} von ${driverSolutionsData.total_drivers} verarbeitet. Weitere Iterationen möglich.`);
       }
+
+      // Feedback nach der Evaluation zurücksetzen
+      setFeedbackText("");
     } catch (err: any) {
       console.error("Iterative evaluation failed:", err);
       setProcessStatus("error");
@@ -392,6 +507,8 @@ export default function SACPage({
   };
 
   const documentReady = hasDocument || localHasDocument;
+  console.log("Button State:", { isEvaluating, isUploading, isCrawling, documentReady, workspaceId, hasSimulatedStakeholders });
+
 
   return (
     <div style={{ padding: "10px" }}>
@@ -405,15 +522,15 @@ export default function SACPage({
       </div>
 
       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "30px", alignItems: "start" }}>
-        
+
         {/* LINKE SPALTE: DOKUMENTATION & TREIBER */}
         <div style={{ display: "flex", flexDirection: "column", gap: "25px" }}>
-          
+
           {/* PDF/HTML Viewer */}
           <div style={{ border: "1px solid #ddd", borderRadius: "8px", padding: "15px", background: "#fdfdfd" }}>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "15px" }}>
               <h3 style={{ marginTop: 0 }}>System-Dokumentation</h3>
-              {hasDocument && hasHtmlFiles && (
+              {documentReady && hasHtmlFiles && (
                 <div style={{ display: "flex", gap: "5px" }}>
                   <button
                     onClick={() => setDocViewMode("pdf")}
@@ -446,18 +563,49 @@ export default function SACPage({
                 </div>
               )}
             </div>
-            
+
+            {/* Crawl-URL Anzeige */}
+            {displayUrl ??
+              <div>
+                <div style={{
+                  background: "#e3f2fd",
+                  border: "1px solid #2196f3",
+                  borderRadius: "4px",
+                  padding: "8px 12px",
+                  marginBottom: "12px",
+                  fontSize: "12px",
+                  color: "#0d47a1"
+                }}>
+                  <strong>Anzeige:</strong> {displayUrl}
+                </div>
+              </div>
+            }
+
             {hasHtmlFiles && docViewMode === "html" ? (
-              // HTML Viewer
-              <iframe 
-                src={`${getWorkspaceDocumentUrl(workspaceId, "html")}#toolbar=0`} 
-                title="Architecture Documentation (HTML)"
-                style={{ width: "100%", height: "500px", border: "1px solid #ccc", borderRadius: "4px" }}
-              />
+              // HTML Viewer - nutzt Proxy wenn verfügbar
+              proxyUrl ? (
+                <iframe
+                  src={proxyUrl}
+                  title="Architecture Documentation (Website)"
+                  style={{ width: "100%", height: "500px", border: "1px solid #ccc", borderRadius: "4px" }}
+                />
+              ) : displayUrl ? (
+                <iframe
+                  src={displayUrl}
+                  title="Architecture Documentation (Website)"
+                  style={{ width: "100%", height: "500px", border: "1px solid #ccc", borderRadius: "4px" }}
+                />
+              ) : (
+                <iframe
+                  src={`${getWorkspaceDocumentUrl(workspaceId, "html")}#toolbar=0`}
+                  title="Architecture Documentation (HTML)"
+                  style={{ width: "100%", height: "500px", border: "1px solid #ccc", borderRadius: "4px" }}
+                />
+              )
             ) : documentReady ? (
               // PDF Viewer
-              <iframe 
-                src={`${getWorkspaceDocumentUrl(workspaceId)}#toolbar=0`} 
+              <iframe
+                src={`${getWorkspaceDocumentUrl(workspaceId)}#toolbar=0`}
                 title="Architecture Documentation"
                 style={{ width: "100%", height: "500px", border: "1px solid #ccc", borderRadius: "4px" }}
               />
@@ -468,10 +616,47 @@ export default function SACPage({
             )}
           </div>
 
-          {/* iSAQB Treiber Tabelle (Greift auf die ge-lifteten architectureDrivers zu) */}
+          {/* iSAQB Treiber Liste (nur Titel und ID) */}
           <div style={{ border: "1px solid #ddd", borderRadius: "8px", padding: "15px", background: "#fdfdfd" }}>
             {architectureDrivers.length > 0 ? (
-              <ArchitectureDriversTable drivers={architectureDrivers} onDriversChange={onPersistArchitectureDrivers} />
+              <div>
+                <h3 style={{ borderBottom: "1px solid #ddd", paddingBottom: "8px", marginBottom: "15px" }}>
+                  Generated iSAQB Architecture Drivers
+                </h3>
+                <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
+                  {architectureDrivers.map((driver) => {
+                    const isSelected = selectedDriverId === driver.driverId;
+                    const isExpanded = expandedDrivers.has(driver.driverId);
+                    return (
+                      <CollapsibleArchitectureDriver
+                        key={driver.driverId}
+                        driver={driver}
+                        isSelected={isSelected}
+                        isExpanded={isExpanded}
+                        onSelect={(driverId: string) => {
+                          // Wenn bereits ausgewählt, dann ausklappen/einklappen
+                          // Wenn nicht ausgewählt, dann auswählen und expandieren
+                          if (isSelected) {
+                            toggleDriverExpansion(driverId);
+                          } else {
+                            setSelectedDriverId(driverId);
+                            setExpandedDrivers(prev => new Set(prev).add(driverId));
+                          }
+                        }}
+                        onToggleExpand={toggleDriverExpansion}
+                        onDelete={(driverId: string) => {
+                          const nextDrivers = architectureDrivers.filter(d => d.driverId !== driverId);
+                          onPersistArchitectureDrivers?.(nextDrivers);
+                          if (selectedDriverId === driverId) {
+                            setSelectedDriverId(null);
+                          }
+                        }}
+                        disabled={isEvaluating || isUploading || isCrawling}
+                      />
+                    );
+                  })}
+                </div>
+              </div>
             ) : (
               <div style={{ padding: "20px", textAlign: "center", color: "#999", fontStyle: "italic" }}>
                 Keine iSAQB Architektur-Treiber im System gefunden.
@@ -482,7 +667,7 @@ export default function SACPage({
 
         {/* RECHTE SPALTE: STEUERUNG, LOGS & EXPERTEN-MUTATION */}
         <div style={{ display: "flex", flexDirection: "column", gap: "20px" }}>
-          
+
           {/* INPUT CENTER (UPLOAD & CRAWLER) */}
           {showWorkflowControls && (
             <div style={{ background: "#fafafa", padding: "15px", borderRadius: "8px", border: "1px solid #eee", display: "flex", flexDirection: "column", gap: "15px" }}>
@@ -545,26 +730,26 @@ export default function SACPage({
 
           {/* START-BUTTON */}
           <div>
-            <button 
-              disabled={isEvaluating || isUploading || isCrawling || !documentReady || !workspaceId || !hasSimulatedStakeholders} 
+            <button
+              disabled={isEvaluating || isUploading || isCrawling || !documentReady || !workspaceId || !hasSimulatedStakeholders}
               onClick={handleRunAdequacyCheck}
-              style={{ 
-                  width: "100%", 
-                  background: (documentReady && workspaceId && !isEvaluating && !isCrawling && hasSimulatedStakeholders) ? "#009688" : "#ccc", 
-                  color: "#fff", 
-                  border: "none", 
-                  padding: "14px", 
-                  borderRadius: "4px", 
-                  fontSize: "16px",
-                  cursor: (documentReady && workspaceId && !isEvaluating && !isCrawling && hasSimulatedStakeholders) ? "pointer" : "not-allowed", 
-                  fontWeight: "bold"
+              style={{
+                width: "100%",
+                background: (documentReady && workspaceId && !isEvaluating && !isCrawling && hasSimulatedStakeholders) ? "#009688" : "#ccc",
+                color: "#fff",
+                border: "none",
+                padding: "14px",
+                borderRadius: "4px",
+                fontSize: "16px",
+                cursor: (documentReady && workspaceId && !isEvaluating && !isCrawling && hasSimulatedStakeholders) ? "pointer" : "not-allowed",
+                fontWeight: "bold"
               }}
             >
               {isEvaluating ? `Prüfe Eignung... (${evaluationSeconds}s)` : "Solution Adequacy Check starten"}
             </button>
             <p style={{ fontSize: "11px", color: "#666", marginTop: "8px", textAlign: "center" }}>
-              {hasSimulatedStakeholders 
-                ? "Mindestens ein Stakeholder im Modus 'Simulated' ausgewählt." 
+              {hasSimulatedStakeholders
+                ? "Mindestens ein Stakeholder im Modus 'Simulated' ausgewählt."
                 : "Bitte wählen Sie mindestens einen Stakeholder im Modus 'Simulated' aus."}
             </p>
           </div>
@@ -582,7 +767,7 @@ export default function SACPage({
           )}
 
           {showWorkflowLogs && progressMessages.length > 0 && !isUploading && (
-            <div 
+            <div
               ref={logContainerRef}
               style={{ padding: "12px", border: "1px solid #ddd", borderRadius: "6px", background: "#1e1e1e", color: "#fff", maxHeight: "180px", overflowY: "auto" }}
             >
@@ -624,88 +809,26 @@ export default function SACPage({
           {driverSolutions.length > 0 && (
             <div style={{ marginTop: "20px" }}>
               <h3>3. Driver Solution Templates (nach Priorität sortiert)</h3>
-              {driverSolutions.map((solution, index) => (
-                <div key={solution.driverId} style={{ 
-                  border: "1px solid #ddd", 
-                  borderRadius: "8px", 
-                  padding: "15px", 
-                  background: "#fff",
-                  marginBottom: "15px"
-                }}>
-                  <div style={{ display: "flex", alignItems: "center", gap: "10px", marginBottom: "10px" }}>
-                    <span style={{ 
-                      fontWeight: "bold", 
-                      fontSize: "14px",
-                      background: solution.solutionAdequacy === "FULL" ? "#d1fae5" : solution.solutionAdequacy === "PARTIAL" ? "#fef3c7" : "#fee2e2",
-                      color: solution.solutionAdequacy === "FULL" ? "#065f46" : solution.solutionAdequacy === "PARTIAL" ? "#92400e" : "#991b1b",
-                      padding: "4px 12px",
-                      borderRadius: "999px"                    }}>
-                      {solution.solutionAdequacy} Solution Adequacy
-                    </span>
-                    <span style={{ color: "#666", fontSize: "12px" }}>
-                      {solution.driverName} ({solution.driverId})
-                    </span>
-                  </div>
-                  
-                  <div style={{ marginTop: "10px" }}>
-                    <h4 style={{ fontSize: "13px", color: "#333", margin: "0 0 5px 0" }}>Bewertung</h4>
-                    <p style={{ fontSize: "13px", color: "#555", margin: 0, whiteSpace: "pre-wrap" }}>
-                      {solution.adequacyNotes}
-                    </p>
-                  </div>
-
-                  {solution.steps.length > 0 && (
-                    <div style={{ marginTop: "10px" }}>
-                      <h4 style={{ fontSize: "13px", color: "#333", margin: "0 0 5px 0" }}>Lösungsschritte</h4>
-                      <ul style={{ fontSize: "12px", color: "#555", margin: "5px 0", paddingLeft: "20px" }}>
-                        {solution.steps.map((step, i) => (
-                          <li key={i}>{step}</li>
-                        ))}
-                      </ul>
-                    </div>
-                  )}
-
-                  {(solution.prosOpportunities.length > 0 || solution.consRisks.length > 0) && (
-                    <div style={{ 
-                      display: "grid", 
-                      gridTemplateColumns: "1fr 1fr", 
-                      gap: "10px", 
-                      marginTop: "10px" 
-                    }}>
-                      {solution.prosOpportunities.length > 0 && (
-                        <div style={{ background: "#f0fdf4", padding: "8px", borderRadius: "6px" }}>
-                          <h4 style={{ fontSize: "12px", color: "#166534", margin: "0 0 5px 0" }}>Vorteile & Chancen</h4>
-                          <ul style={{ fontSize: "11px", color: "#15803d", margin: 0, paddingLeft: "16px" }}>
-                            {solution.prosOpportunities.map((item, i) => (
-                              <li key={i}>{item}</li>
-                            ))}
-                          </ul>
-                        </div>
-                      )}
-                      {solution.consRisks.length > 0 && (
-                        <div style={{ background: "#fef2f2", padding: "8px", borderRadius: "6px" }}>
-                          <h4 style={{ fontSize: "12px", color: "#991b1b", margin: "0 0 5px 0" }}>Risiken & Nachteile</h4>
-                          <ul style={{ fontSize: "11px", color: "#b91c1c", margin: 0, paddingLeft: "16px" }}>
-                            {solution.consRisks.map((item, i) => (
-                              <li key={i}>{item}</li>
-                            ))}
-                          </ul>
-                        </div>
-                      )}
-                    </div>
-                  )}
-                </div>
+              {driverSolutions.map((solution) => (
+                <CollapsibleDriverSolution
+                  key={solution.driverId}
+                  solution={solution}
+                  isExpanded={expandedDrivers.has(solution.driverId)}
+                  onToggleExpand={toggleDriverExpansion}
+                  onUpdate={(driverId, path, value) => updateDriverSolution(driverId, path, value)}
+                  disabled={isEvaluating || isUploading || isCrawling}
+                />
               ))}
             </div>
           )}
 
           {/* ITERATIVE EVALUATION UI */}
           {isIterativeEvaluation && (
-            <div style={{ 
-              marginTop: "20px", 
-              padding: "15px", 
-              background: "#fff8e1", 
-              border: "1px solid #ffe082", 
+            <div style={{
+              marginTop: "20px",
+              padding: "15px",
+              background: "#fff8e1",
+              border: "1px solid #ffe082",
               borderRadius: "8px"
             }}>
               <h3 style={{ marginTop: 0, fontSize: "14px", color: "#e65100" }}>
@@ -715,7 +838,7 @@ export default function SACPage({
                 Treiber {currentDriverIndex + 1} von {totalDrivers} verarbeitet.
                 Sie können jetzt Feedback geben oder zur nächsten Iteration übergehen.
               </p>
-              
+
               <textarea
                 value={feedbackText}
                 onChange={(e) => setFeedbackText(e.target.value)}
@@ -731,14 +854,14 @@ export default function SACPage({
                   marginBottom: "10px"
                 }}
               />
-              
+
               <div style={{ display: "flex", gap: "10px" }}>
                 <button
                   onClick={handleIterativeEvaluation}
                   disabled={isEvaluating}
                   style={{
                     flex: 1,
-                    background: isEvaluating ? "#ccc" : "#ff9800",
+                    background: isEvaluating ? "#ccc" : feedbackText.trim() ? "#ff9800" : "#2196f3",
                     color: "#fff",
                     border: "none",
                     padding: "10px 16px",
@@ -748,9 +871,9 @@ export default function SACPage({
                     cursor: isEvaluating ? "not-allowed" : "pointer"
                   }}
                 >
-                  {isEvaluating ? "Evaluiere..." : "Nächste Iteration"}
+                  {isEvaluating ? "Evaluiere..." : feedbackText.trim() ? "Driver erneut evaluieren" : "Nächsten Driver evaluieren"}
                 </button>
-                
+
                 <button
                   onClick={() => {
                     setIsIterativeEvaluation(false);
@@ -775,119 +898,14 @@ export default function SACPage({
               </div>
             </div>
           )}
-
-          {/* CHAT INTERFACE */}
-          <div style={{ 
-            marginTop: "20px", 
-            padding: "15px", 
-            background: "#f8f9fa", 
-            border: "1px solid #dee2e6", 
-            borderRadius: "8px"
-          }}>
-            <h3 style={{ marginTop: 0, fontSize: "14px", color: "#333" }}>
-              💬 Chat - Fragen zu Code & Dokumentation
-            </h3>
-            <p style={{ fontSize: "12px", color: "#666", margin: "0 0 10px 0" }}>
-              Stellen Sie Fragen zum Code, zur Architektur oder zur Dokumentation. 
-              Das System nutzt RAG für kontextbasierte Antworten.
-            </p>
-            
-            <div style={{ 
-              display: "flex", 
-              flexDirection: "column", 
-              gap: "10px",
-              maxHeight: "400px",
-              overflowY: "auto"
-            }}>
-              {/* Chat Messages */}
-              <div style={{ 
-                display: "flex", 
-                flexDirection: "column", 
-                gap: "8px",
-                flex: 1,
-                overflowY: "auto"
-              }}>
-                {chatMessages.map((msg, index) => (
-                  <div 
-                    key={index} 
-                    style={{ 
-                      padding: "10px 12px",
-                      borderRadius: "8px",
-                      maxWidth: "90%",
-                      fontSize: "13px",
-                      lineHeight: "1.5"
-                    }}
-                    className={msg.role === "user" ? "self-end" : "self-start"}
-                  >
-                    <div style={{
-                      background: msg.role === "user" ? "#009688" : "#e9ecef",
-                      color: msg.role === "user" ? "#fff" : "#333",
-                      padding: "8px 12px",
-                      borderRadius: "12px",
-                      wordWrap: "break-word"
-                    }}>
-                      {msg.content}
-                    </div>
-                    <div style={{ 
-                      fontSize: "10px", 
-                      color: "#999", 
-                      marginTop: "4px",
-                      textAlign: msg.role === "user" ? "right" : "left"
-                    }}>
-                      {msg.role === "user" ? "Sie" : "System"} • {msg.timestamp}
-                    </div>
-                  </div>
-                ))}
-                {isChatLoading && (
-                  <div style={{ 
-                    padding: "10px 12px",
-                    background: "#e9ecef",
-                    borderRadius: "12px",
-                    maxWidth: "90%",
-                    fontSize: "13px",
-                    color: "#666"
-                  }}>
-                    🤔 Antwort wird generiert...
-                  </div>
-                )}
-              </div>
-              
-              {/* Chat Input */}
-              <form onSubmit={handleChatSubmit} style={{ display: "flex", gap: "8px" }}>
-                <input
-                  type="text"
-                  value={chatInput}
-                  onChange={(e) => setChatInput(e.target.value)}
-                  placeholder="Stellen Sie eine Frage zum Code oder zur Dokumentation..."
-                  disabled={isChatLoading || !workspaceId}
-                  style={{
-                    flex: 1,
-                    padding: "10px 12px",
-                    border: "1px solid #ced4da",
-                    borderRadius: "6px",
-                    fontSize: "13px",
-                    outline: "none"
-                  }}
-                />
-                <button
-                  type="submit"
-                  disabled={isChatLoading || !chatInput.trim() || !workspaceId}
-                  style={{
-                    background: (chatInput.trim() && !isChatLoading && workspaceId) ? "#009688" : "#ccc",
-                    color: "#fff",
-                    border: "none",
-                    padding: "10px 16px",
-                    borderRadius: "6px",
-                    fontSize: "13px",
-                    fontWeight: "bold",
-                    cursor: (chatInput.trim() && !isChatLoading && workspaceId) ? "pointer" : "not-allowed"
-                  }}
-                >
-                  {isChatLoading ? "..." : "Senden"}
-                </button>
-              </form>
-            </div>
-          </div>
+          <ChatInterface
+            chatMessages={chatMessages}
+            chatInput={chatInput}
+            setChatInput={setChatInput}
+            isChatLoading={isChatLoading}
+            workspaceId={workspaceId}
+            handleChatSubmit={handleChatSubmit}
+          />
         </div>
       </div>
     </div>

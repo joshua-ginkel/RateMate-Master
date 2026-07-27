@@ -13,8 +13,6 @@ import { ArchitectureDriver } from "./ArchitectureDriversTable";
 import {
   cloneRepository,
   crawlDocumentUrl,
-  evaluateDriverSolutions,
-  evaluateWorkspace,
   getProgressStreamUrl,
   getRepositoryFiles,
   getRepositoryRagOverview,
@@ -24,7 +22,7 @@ import {
   uploadWorkspaceFiles,
   getIndexingStatus,
 } from "../services/api";
-import UMAPMap from "./UMAPMap";
+import UMAPMap, { UMAPMapRef } from "./UMAPMap";
 
 interface RagOverviewCollection {
   name: string;
@@ -72,6 +70,7 @@ export default function WorkflowWrapper() {
   const logContainerRef = useRef<HTMLDivElement>(null);
   const dicFileInputRef = useRef<HTMLInputElement>(null);
   const docFileInputRef = useRef<HTMLInputElement>(null);
+  const umapMapRef = useRef<UMAPMapRef | null>(null);
 
   const refreshOverview = useCallback(async (id: string) => {
     if (!id) return;
@@ -110,7 +109,7 @@ export default function WorkflowWrapper() {
           // Aber nur, wenn wir nicht gerade aktiv "running" sind (denn das ist ein anderer Prozess)
           if (workflowStatus === "error") {
             setWorkflowStatus("success");
-            setCurrentStep("System wieder bereit.");
+            setCurrentStep("Indexiere Dokumentation...");
           }
 
           // 2. Nur aktualisieren, wenn sich die Daten wirklich geändert haben
@@ -274,7 +273,7 @@ export default function WorkflowWrapper() {
     }
   };
 
-  const handleCrawlDocumentation = async () => {
+  const handleCrawlDocumentationAndUmapUpdate = async () => {
     if (!workspaceId || !crawlUrl) return;
 
     try {
@@ -293,6 +292,8 @@ export default function WorkflowWrapper() {
           ? prev
           : "Crawling erfolgreich abgeschlossen."
       );
+      umapMapRef.current?.fetchUMAP(true);
+
 
     } catch (error: any) {
       // ERWEITERTES LOGGING
@@ -396,7 +397,7 @@ export default function WorkflowWrapper() {
               disabled={!workspaceId || isCrawling}
               style={inputStyle}
             />
-            <button onClick={handleCrawlDocumentation} disabled={isCrawling || !workspaceId || !crawlUrl} style={secondaryButtonStyle}>
+            <button onClick={handleCrawlDocumentationAndUmapUpdate} disabled={isCrawling || !workspaceId || !crawlUrl} style={secondaryButtonStyle}>
               {isCrawling ? "Spiegele..." : "Dokumentation per URL spiegeln"}
             </button>
           </div>
@@ -455,14 +456,14 @@ export default function WorkflowWrapper() {
               <span>Gesamt-Chunks</span>
               <strong>{overview.total_chunk_count}</strong>
             </div>
-            <div style={{ fontSize: "13px", color: "#4b5563" }}>
+            {/* <div style={{ fontSize: "13px", color: "#4b5563" }}>
               <strong>Collections:</strong>
               <ul style={{ margin: "8px 0 0 18px", padding: 0 }}>
                 {overview.collections.map((collection) => (
                   <li key={collection.name}>{collection.name}: {collection.count}</li>
                 ))}
               </ul>
-            </div>
+            </div> */}
           </div>
         ) : (
           <div style={{ color: "#6b7280", fontSize: "13px" }}>Noch kein Workspace oder RAG-Index verfügbar.</div>
@@ -512,6 +513,7 @@ export default function WorkflowWrapper() {
             Nahe beieinander liegende Punkte haben ähnliche Inhalte.
           </p>
           <UMAPMap
+            ref={umapMapRef}
             workspaceId={workspaceId}
             height={500}
             workflowStatus={workflowStatus}
@@ -572,16 +574,16 @@ export default function WorkflowWrapper() {
         <div style={{ marginBottom: "20px", paddingBottom: "16px", borderBottom: "1px solid rgba(0,0,0,0.08)" }}>
           <h1 style={{ margin: 0, color: "#1f2937" }}>RateMate - AI for Fraunhofer RATE</h1>
         </div>
+
+        {workflowControls}
+
         <Navigation
           currentPage={pageIndex}
           totalPages={pageTitles.length}
           onPrevious={() => setPageIndex((previous) => Math.max(0, previous - 1))}
           onNext={() => setPageIndex((previous) => Math.min(pageTitles.length - 1, previous + 1))}
         />
-
-        {workflowControls}
-
-        <main style={{ display: "flex", flexDirection: "column", gap: "20px", marginTop: "24px" }}>
+        <main style={{ display: "flex", flexDirection: "column", gap: "20px", marginTop: "24px", paddingTop: "24px" }}>
           <div style={{ padding: "8px 0", color: "#6b7280" }}>
             <strong>{pageTitles[pageIndex]}</strong>
           </div>

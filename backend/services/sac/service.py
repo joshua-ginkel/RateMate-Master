@@ -15,14 +15,17 @@ class SACService:
     async def evaluate_sac(self, workspace_id: str, stakeholders: Optional[List] = None) -> Dict[str, Any]:
         return await self._evaluator.evaluate_sac(workspace_id, stakeholders)
 
-    async def evaluate_driver_solutions(self, workspace_id: str, stakeholders: Optional[List] = None, driver_index: int = 0) -> Dict[str, Any]:
-        return await self._evaluator.evaluate_driver_solutions(workspace_id, stakeholders, driver_index)
+    async def evaluate_driver_solutions(self, workspace_id: str, stakeholders: Optional[List] = None, driver_index: int = 0, feedback: Optional[str] = None) -> Dict[str, Any]:
+        return await self._evaluator.evaluate_driver_solutions(workspace_id, stakeholders, driver_index, feedback)
 
     def get_sac_document_path(self, workspace_id: str, doc_type: str = "pdf") -> Tuple[str, str]:
         return self._file_handler.get_sac_document_path(workspace_id, doc_type)
 
     def get_sac_drivers(self, workspace_id: str) -> List:
         return self._file_handler.get_sac_drivers(workspace_id)
+
+    def get_crawl_start_url(self, workspace_id: str) -> Optional[str]:
+        return self._file_handler.get_crawl_start_url(workspace_id)
 
     async def crawl_and_save_documentation(self, start_url: str, workspace_path: str, workspace_id: str):
         await self._crawler.crawl_and_save_documentation(start_url, workspace_path, workspace_id)

@@ -145,17 +145,22 @@ export interface DriverSolution {
   consRisks: string[];
   assumptionsQuantifications: string[];
   tradeOffs: string[];
+  relevantCodePassages: string[];
   solutionAdequacy: "NO" | "PARTIAL" | "FULL";
   adequacyNotes: string;
 }
 
-export async function evaluateDriverSolutions(workspaceId: string, stakeholders?: Array<{id: string, mode: string}>, driverIndex: number = 0): Promise<{ driver_solutions: DriverSolution[], completed: boolean, current_driver_index: number, total_drivers: number }> {
-  const response = await fetch(`${API_BASE}/api/workspace/evaluate-driver-solutions/${workspaceId}?driver_index=${driverIndex}`, {
+export async function evaluateDriverSolutions(workspaceId: string, stakeholders?: Array<{id: string, mode: string}>, driverIndex: number = 0, feedback?: string): Promise<{ driver_solutions: DriverSolution[], completed: boolean, current_driver_index: number, total_drivers: number }> {
+  const response = await fetch(`${API_BASE}/api/workspace/evaluate-driver-solutions/${workspaceId}`, {
     method: "POST",
     headers: {
       "Content-Type": "application/json"
     },
-    body: JSON.stringify(stakeholders)
+    body: JSON.stringify({
+      stakeholders,
+      driver_index: driverIndex,
+      feedback: feedback
+    })
   });
 
   if (!response.ok) {
@@ -174,11 +179,10 @@ export function getProgressStreamUrl(workspaceId: string): string {
   return `${API_BASE}/api/progress/${workspaceId}`;
 }
 
-// Ergänzung in api.ts
 
 export function getWorkspaceDocumentUrl(workspaceId: string, type: "pdf" | "html" = "pdf"): string {
   return type === "html"
-    ? `${API_BASE}/api/workspace/document/${workspaceId}?type=html`
+    ? `${API_BASE}/api/workspace/document/${workspaceId}?doc_type=html`
     : `${API_BASE}/api/workspace/document/${workspaceId}`;
 }
 
@@ -189,6 +193,26 @@ export async function checkDocumentExists(workspaceId: string): Promise<boolean>
   } catch {
     return false;
   }
+}
+
+export async function getCrawlUrl(workspaceId: string): Promise<string | null> {
+  console.log("GET CRAWL URL")
+  try {
+    const response = await fetch(`${API_BASE}/api/workspace/crawl-url/${workspaceId}`);
+    console.log("RESPONSE", response)
+    if (!response.ok) {
+      return null;
+    }
+    const data = await response.json();
+    console.log("URL", data.url)
+    return data.url || null;
+  } catch {
+    return null;
+  }
+}
+
+export function getProxyWebsiteUrl(workspaceId: string): string {
+  return `${API_BASE}/api/workspace/proxy-website/${workspaceId}`;
 }
 
 export async function getWorkspaceDrivers(workspaceId: string): Promise<ArchitectureDriver[]> {

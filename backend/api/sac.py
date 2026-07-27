@@ -60,15 +60,25 @@ async def evaluate_sac(workspace_id: str, stakeholders: Optional[List[Stakeholde
         raise HTTPException(status_code=500, detail=f"Evaluation fehlgeschlagen: {str(e)}")
 
 
+class DriverEvaluationRequest(BaseModel):
+    stakeholders: Optional[List[StakeholderMode]] = None
+    driver_index: int = 0
+    feedback: Optional[str] = None
+
+
 @router.post("/evaluate-driver-solutions/{workspace_id}")
 async def evaluate_driver_solutions(
     workspace_id: str, 
-    stakeholders: Optional[List[StakeholderMode]] = Body(None), 
-    driver_index: int = 0
+    request: DriverEvaluationRequest = Body(...)
 ):
     """Schritt 3-6: Iterative Evaluation der Architekturtreiber nach Priorität."""
     try:
-        results = await sac_service.evaluate_driver_solutions(workspace_id, stakeholders, driver_index)
+        results = await sac_service.evaluate_driver_solutions(
+            workspace_id, 
+            request.stakeholders, 
+            request.driver_index,
+            request.feedback
+        )
         return results
     except Exception as e:
         print("\n" + "="*50 + " CRITICAL BACKEND ERROR " + "="*50)
@@ -80,21 +90,6 @@ async def evaluate_driver_solutions(
     #    raise HTTPException(status_code=500, detail=str(e))
     #except Exception as e:
     #    raise HTTPException(status_code=500, detail=f"Fehler während der Treiber-Evaluierung: {str(e)}")
-
-
-@router.get("/document/{workspace_id}")
-@router.head("/document/{workspace_id}", include_in_schema=False)
-def get_sac_document(workspace_id: str):
-    """Liefert die hochgeladene System-Dokumentation (PDF) für den Frontend-Viewer."""
-    try:
-        doc_path, media_type = sac_service.get_sac_document_path(workspace_id)
-        return FileResponse(
-            doc_path, 
-            media_type=media_type, 
-            content_disposition_type="inline"
-        )
-    except FileNotFoundError as e:
-        raise HTTPException(status_code=404, detail=str(e))
 
 
 @router.get("/drivers/{workspace_id}")

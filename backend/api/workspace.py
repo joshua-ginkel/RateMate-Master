@@ -60,49 +60,78 @@ async def evaluate_workspace(workspace_id: str, stakeholders: Optional[List[Stak
         raise HTTPException(status_code=500, detail=f"Evaluation fehlgeschlagen: {str(e)}")
 
 
+class DriverEvaluationRequest(BaseModel):
+    stakeholders: Optional[List[StakeholderMode]] = None
+    driver_index: int = 0
+    feedback: Optional[str] = None
+
+
 @router.post("/evaluate-driver-solutions/{workspace_id}")
 async def evaluate_driver_solutions(
     workspace_id: str, 
-    stakeholders: Optional[List[StakeholderMode]] = Body(None), 
-    driver_index: int = 0
+    request: DriverEvaluationRequest = Body(...)
 ):
     """Iterative Evaluation der Architekturtreiber nach Priorität."""
+    print("\n" + "="*80)
+    print(f"[WORKSPACE] evaluate_driver_solutions START")
+    print(f"[WORKSPACE] workspace_id: {workspace_id}")
+    print(f"[WORKSPACE] driver_index: {request.driver_index}")
+    print(f"[WORKSPACE] feedback: {request.feedback}")
+    print(f"[WORKSPACE] stakeholders: {request.stakeholders}")
+    print("="*80)
+    
     try:
-        results = await sac_service.evaluate_driver_solutions(workspace_id, stakeholders, driver_index)
+        print(f"[WORKSPACE] Calling sac_service.evaluate_driver_solutions...")
+        results = await sac_service.evaluate_driver_solutions(workspace_id, request.stakeholders, request.driver_index, request.feedback)
+        print(f"[WORKSPACE] Results received: {len(results.get('driver_solutions', []))} solutions")
+        print(f"[WORKSPACE] completed: {results.get('completed')}")
+        print(f"[WORKSPACE] current_driver_index: {results.get('current_driver_index')}")
+        print(f"[WORKSPACE] total_drivers: {results.get('total_drivers')}")
+        print("="*80 + "\n")
         return results
     except Exception as e:
         print("\n" + "="*50 + " CRITICAL BACKEND ERROR " + "="*50)
         traceback.print_exc()
         print("="*124 + "\n")
+        raise HTTPException(status_code=500, detail=f"Driver evaluation failed: {str(e)}")
 
+import os
+from fastapi import APIRouter, Request, HTTPException, Query
+from fastapi.responses import FileResponse, Response
 
 @router.get("/document/{workspace_id}")
 @router.head("/document/{workspace_id}", include_in_schema=False)
-def get_workspace_document(workspace_id: str, request: Request = None, doc_type: str = "pdf"): # type: ignore
+def get_workspace_document(
+    workspace_id: str, 
+    request: Request, 
+    doc_type: str = Query("pdf", alias="type")
+): 
     """Liefert die hochgeladene System-Dokumentation (PDF oder HTML) für den Frontend-Viewer."""
     try:
         doc_path, media_type = sac_service.get_sac_document_path(workspace_id, doc_type)
+        file_name = os.path.basename(doc_path)
         
-        # Bei HEAD-Anfragen nur Header senden, keine Datei
-        if request and request.method == "HEAD":
-            from fastapi.responses import Response
+        # HEAD-Request Absicherung
+        if request.method == "HEAD":
             return Response(
                 content=None,
                 headers={
                     "Content-Type": media_type,
                     "Content-Length": str(os.path.getsize(doc_path)),
-                    "Content-Disposition": f"inline; filename={os.path.basename(doc_path)}"
+                    "Content-Disposition": f'inline; filename="{file_name}"'
                 }
             )
         
+        # Inline-Anzeige für PDFs und HTML erzwingen
         return FileResponse(
-            doc_path, 
+            path=doc_path, 
             media_type=media_type, 
-            content_disposition_type="inline"
+            headers={
+                "Content-Disposition": f'inline; filename="{file_name}"'
+            }
         )
     except FileNotFoundError as e:
-        raise HTTPException(status_code=404, detail=str(e))
-
+        raise HTTPException(status_code=404, detail=str(e))    
 
 @router.get("/drivers/{workspace_id}")
 def get_workspace_drivers(workspace_id: str):
@@ -142,3 +171,67 @@ async def chat(workspace_id: str, request: ChatRequest):
         return {"answer": answer}
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Chat-Fehler: {str(e)}")
+
+
+@router.get("/crawl-url/{workspace_id}")
+def get_crawl_url(workspace_id: str):
+    """Liefert die Start-URL des Crawl-Vorgangs (falls vorhanden)."""
+    try:
+        url = sac_service.get_crawl_start_url(workspace_id)
+        if url:
+            return {"url": url}
+        raise HTTPException(status_code=404, detail="Keine Crawl-URL gefunden")
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+from fastapi import APIRouter, HTTPException
+from fastapi.responses import Response
+import httpx
+
+@router.get("/proxy-website/{workspace_id}")
+async def proxy_website(workspace_id: str):
+    """Proxy-Endpunkt zum Anzeigen der gecrawlten Website im iframe."""
+    try:
+        url = sac_service.get_crawl_start_url(workspace_id)
+        if not url:
+            raise HTTPException(status_code=404, detail="Keine Crawl-URL gefunden")
+        
+        async with httpx.AsyncClient(follow_redirects=True, timeout=30.0) as client:
+            response = await client.get(url)
+            response.raise_for_status()
+            
+            # 1. HTML-Inhalt als Text auslesen
+            html_content = response.text
+            
+            # 2. Base-URL Tag erstellen, damit CSS, Bilder und JS korrekt von 
+            # der Originalseite geladen werden und nicht von deinem localhost/Backend
+            base_tag = f'<base href="{str(response.url)}">'
+            
+            # 3. Base-Tag in den HTML-Head injizieren
+            if "<head>" in html_content.lower():
+                # Ersetze das erste (insensitive) <head> durch <head> + <base>
+                html_content = html_content.replace("<head>", f"<head>\n{base_tag}", 1)
+            elif "<head " in html_content.lower():
+                # Fallback, falls das Tag Attribute hat (z.B. <head lang="en">)
+                # Wir suchen nach der ersten schließenden Klammer des Head-Tags
+                head_end_idx = html_content.lower().find(">", html_content.lower().find("<head ")) + 1
+                if head_end_idx > 0:
+                    html_content = html_content[:head_end_idx] + f"\n{base_tag}" + html_content[head_end_idx:]
+            else:
+                # Fallback, falls gar kein <head> existiert
+                html_content = base_tag + "\n" + html_content
+            
+            # 4. Modifiziertes HTML zurückgeben (ohne X-Frame-Options!)
+            return Response(
+                content=html_content,
+                media_type="text/html",
+                headers={
+                    # CSP überschreiben, damit das Einbetten erlaubt wird
+                    "Content-Security-Policy": "frame-ancestors *;"
+                }
+            )
+            
+    except httpx.HTTPStatusError as e:
+        raise HTTPException(status_code=e.response.status_code, detail=f"Fehler beim Abrufen der Website: {str(e)}")
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Proxy-Fehler: {str(e)}")

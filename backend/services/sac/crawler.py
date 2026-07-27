@@ -82,4 +82,11 @@ class SACCrawler:
                     continue
 
         await log_progress(f"[CRAWLER] Fertig! {len(visited_urls)} Seiten im Workspace gespeichert.")
+        
+        # Start-URL speichern für direkte Anzeige im Frontend
+        start_url_file = os.path.join(workspace_path, "crawl_start_url.txt")
+        with open(start_url_file, "w", encoding="utf-8") as f:
+            f.write(start_url)
+        await log_progress(f"[CRAWLER] Start-URL gespeichert: {start_url}")
+        
         await rag_service.prepare_html_documentation(workspace_id, Path(workspace_path))

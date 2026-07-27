@@ -42,46 +42,47 @@ class SACFileHandler:
         if not os.path.exists(workspace_path):
             raise FileNotFoundError("Workspace nicht gefunden.")
 
-        # Suche in uploads/ Verzeichnis
-        uploads_path = os.path.join(workspace_path, "uploads")
-        if os.path.exists(uploads_path):
-            all_files = os.listdir(uploads_path)
-            doc_files = [
-                f for f in all_files 
-                if os.path.isfile(os.path.join(uploads_path, f))
-            ]
-            
-            # Filtern nach Dateityp
-            if doc_type.lower() == "html":
-                html_files = [f for f in doc_files if f.lower().endswith(".html")]
-                if html_files:
-                    doc_path = os.path.join(uploads_path, html_files[0])
-                    return doc_path, "text/html"
-            else:  # Standard: PDF
-                pdf_files = [f for f in doc_files if f.lower().endswith(".pdf")]
-                if pdf_files:
-                    doc_path = os.path.join(uploads_path, pdf_files[0])
-                    return doc_path, "application/pdf"
-            
-            # Fallback: Erste verfügbare Datei
-            if doc_files:
-                doc_path = os.path.join(uploads_path, doc_files[0])
-                media_type = "application/pdf" if doc_files[0].lower().endswith(".pdf") else "text/html" if doc_files[0].lower().endswith(".html") else "application/octet-stream"
-                return doc_path, media_type
-
-        # Fallback: Suche im Workspace-Verzeichnis (für Kompatibilität)
-        all_files = os.listdir(workspace_path)
-        doc_files = [
-            f for f in all_files 
-            if os.path.isfile(os.path.join(workspace_path, f)) and f != "architecture_drivers.json"
+        # Prüfe zuerst das uploads/-Verzeichnis, danach das Hauptverzeichnis des Workspaces
+        candidate_dirs = [
+            os.path.join(workspace_path, "uploads"),
+            workspace_path
         ]
 
-        if not doc_files:
-            raise FileNotFoundError("Noch keine Dokumentation hinterlegt.")
+        requested_type = doc_type.lower()
+        
+        # Erlaubte Dateiendungen definieren (.pkl usw. werden ignoriert!)
+        allowed_extensions = {
+            "pdf": [".pdf"],
+            "html": [".html", ".htm"]
+        }
 
-        doc_path = os.path.join(workspace_path, doc_files[0])
-        media_type = "application/pdf" if doc_files[0].lower().endswith(".pdf") else "application/octet-stream"
-        return doc_path, media_type
+        for target_dir in candidate_dirs:
+            if not os.path.exists(target_dir):
+                continue
+
+            files = [
+                f for f in os.listdir(target_dir)
+                if os.path.isfile(os.path.join(target_dir, f))
+            ]
+
+            # 1. Versuche die gewünschte Dateiendung zu finden
+            exts = allowed_extensions.get(requested_type, [".pdf"])
+            matching_files = [f for f in files if any(f.lower().endswith(ext) for ext in exts)]
+
+            if matching_files:
+                doc_path = os.path.join(target_dir, matching_files[0])
+                media_type = "text/html" if requested_type == "html" else "application/pdf"
+                return doc_path, media_type
+
+            # 2. Sicherer Fallback: Wenn 'pdf' gewünscht war, aber nur 'html' existiert (oder umgekehrt)
+            fallback_files = [f for f in files if f.lower().endswith((".pdf", ".html", ".htm"))]
+            if fallback_files:
+                chosen_file = fallback_files[0]
+                doc_path = os.path.join(target_dir, chosen_file)
+                media_type = "text/html" if chosen_file.lower().endswith((".html", ".htm")) else "application/pdf"
+                return doc_path, media_type
+
+        raise FileNotFoundError("Keine gültige PDF- oder HTML-Dokumentation im Workspace gefunden.")
 
     def get_sac_drivers(self, workspace_id: str) -> List:
         drivers_json_path = os.path.join(WORKSPACES_DIR, workspace_id, "architecture_drivers.json")
@@ -102,3 +103,15 @@ class SACFileHandler:
             return [normalize_driver(driver) for driver in data]
 
         return []
+
+    def get_crawl_start_url(self, workspace_id: str) -> Optional[str]:
+        """Liest die Start-URL aus dem Crawl-Vorgang."""
+        workspace_path = os.path.join(WORKSPACES_DIR, workspace_id)
+        if not os.path.exists(workspace_path):
+            return None
+        
+        start_url_file = os.path.join(workspace_path, "crawl_start_url.txt")
+        if os.path.exists(start_url_file):
+            with open(start_url_file, "r", encoding="utf-8") as f:
+                return f.read().strip()
+        return None

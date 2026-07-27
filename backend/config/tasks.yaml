@@ -73,21 +73,21 @@ evaluate_architecture_adequacy_task:
   description: >
     Du evaluierst die hochgradige Architektur des Workspace "{workspace_id}" im Hinblick auf die definierten Architekturtreiber.
     Eingangsdaten sind die iSAQB-Szenarien aus dem vorherigen Schritt: {architecture_drivers}.
-    STEP 1: Nutze das 'rag_search'-Tool, um gezielt die Systemdokumentation nach architektonischen Konzepten zu durchsuchen, die auf die Treiber einzahlen.
-    STEP 2: Nutze 'local_list_files' nur, um die grobe Projektstruktur zu verstehen. Lese mit 'local_read_file' höchstens die 3 bis 5 relevantesten Dateien.
-    STEP 3: Vermeide Vollständigkeitsansprüche. Liefere nur kompakte Notizen zu den wichtigsten Lücken oder Stärken zwischen Doku und Treibern.
+    STEP 1: Nutze das 'rag_search' Tool mit max_results=2, um gezielt die Systemdokumentation nach architektonischen Konzepten zu durchsuchen.
+    STEP 2: Nutze 'local_list_files' nur, um die grobe Projektstruktur zu verstehen. Lese mit 'local_read_file' HÖCHSTENS 2-3 KERNDATEIEN (Entry-Points, Hauptmodule).
+    STEP 3: Vermeide Vollständigkeitsansprüche. Fasse dich kurz - liefere nur die kritischsten Lücken oder Stärken.
   expected_output: >
-    Unformatierte Notizen (Raw Text) aus Sicht des Architekten, welche strukturellen Lücken oder Risiken zwischen den iSAQB-Treibern, der Dokumentation und dem Software-Design existieren.
+    Kompakte, knappe Notizen (Raw Text) mit maximal 3-5 Stichpunkten zu den wichtigsten architektonischen Lücken oder Stärken.
   agent: architect
 
 evaluate_implementation_adequacy_task:
   description: >
     Du prüfst die konkrete Implementierung im Repository "{repo_path}" für Workspace "{workspace_id}" gegen die iSAQB-Architekturtreiber: {architecture_drivers}.
-    STEP 1: Nutze 'rag_search', um die wahrscheinlich relevanten Implementierungsstellen zu identifizieren.
-    STEP 2: Nutze 'local_list_files' nur für die grobe Orientierung und lese mit 'local_read_file' maximal 5 Dateien, bevorzugt Entry-Points, Konfigurationen oder die direkt relevanten Module.
-    STEP 3: Fasse nur die wichtigsten, belegbaren Implementierungsrisiken zusammen. Vermeide das Laden großer Codebasen oder vollständiger Dateien, wenn ein Ausschnitt ausreicht.
+    STEP 1: Nutze 'rag_search' mit max_results=3, um die wahrscheinlich relevanten Implementierungsstellen zu identifizieren.
+    STEP 2: Nutze 'local_list_files' nur für die grobe Orientierung und lese mit 'local_read_file' MAXIMAL 3 DATEIEN (Entry-Points, Konfigurationen, oder die direkt relevanten Module).
+    STEP 3: Fasse nur die WICHTIGSTEN belegbaren Implementierungsrisiken zusammen (max. 5 Stichpunkte). Vermeide das Laden großer Codebasen.
   expected_output: >
-    Unformatierte, detaillierte Entwickler-Notizen (Raw Text) darüber, ob die Code-Basis die iSAQB-Treiber verlässlich stützt oder ob konkrete Implementierungs-Mängel die Architekturtreiber verletzen.
+    Knappe, detaillierte Entwickler-Notizen (max. 5 Stichpunkte) über Implementierungsrisiken oder -stärken.
   agent: developer
 
 
@@ -107,21 +107,30 @@ evaluate_driver_solutions_task:
     
     {architecture_drivers}
     
+    WICHTIG: Wenn das RAG-Tool keine Ergebnisse liefert, verwende trotzdem die verfügbaren Informationen und erstelle eine vollständige Bewertung.
+    
     Führe folgende Schritte aus:
     
-    1. ARCHITEKTUR-ENTSCHEIDUNGEN IDENTIFIZIEREN:
+    1. RELEVANTE CODEPASSAGEN SUCHEN:
+       - Nutze das 'rag_search' Tool MINDESTENS 2-3 Mal mit verschiedenen Suchanfragen, um Codepassagen zum Treiber zu finden
+       - Suche nach Implementierungen, die den Treiber unterstützen oder behindern
+       - Frage spezifisch nach dem "Wie" der Implementierung
+       - WICHTIG: Der Code-Ausschnitt im RAG-Tool-Ergebnis ist bereits der EXAKTE Code aus der Datei
+       - WICHTIG: Wenn RAG keine Ergebnisse liefert, fahre trotzdem fort mit den verfügbaren Informationen
+    
+    2. ARCHITEKTUR-ENTSCHEIDUNGEN IDENTIFIZIEREN:
        - Welche Entscheidungen unterstützen oder behindern diesen Treiber?
        - Welche Design-Entscheidungen sind direkt relevant?
     
-    2. HINTERFRAGEN ("Challenge the Architect"):
+    3. HINTERFRAGEN ("Challenge the Architect"):
        - Frage nach dem "Warum"
        - Untersuche Grenzbereiche
        - Beurteile die Angemessenheit basierend auf Erfahrung
     
-    3. ERGEBNISSE INFORMELL FESTHALTEN:
+    4. ERGEBNISSE INFORMELL FESTHALTEN:
        - Notiere Fakten, Risiken, Annahmen, Trade-offs
     
-    4. LÖSUNGSDOKUMENTATION (Driver Solution Template):
+    5. LÖSUNGSDOKUMENTATION (Driver Solution Template):
        Erstelle ein strukturiertes Template mit:
        - driverName, driverId
        - steps: Sequenz von Schritten zur Lösung
@@ -130,8 +139,9 @@ evaluate_driver_solutions_task:
        - consRisks: Nachteile und Risiken
        - assumptionsQuantifications: Annahmen und Quantifizierungen
        - tradeOffs: Kompromisse
+       - relevantCodePassages: Speichere hier die relevanten Codepassagen als **eigene Einträge** mit **klar getrenntem Dateipfad und Code**. Jeder Eintrag sollte das Format 'FILE: /path/to/file.py\\n\\nCONTENT: <code>' verwenden. **NICHT UMFORMULIEREN, NICHT KÜRZEN, NICHT VERÄNDERN!**
     
-    5. BEWERTUNG (Solution Adequacy):
+    6. BEWERTUNG (Solution Adequacy):
        Bewerte den Treiber mit einer Skala von:
        - "NO": Große Schwächen, Treiber wird nicht erfüllt
        - "PARTIAL": Teilweise erfüllt, aber mit erheblichen Lücken
@@ -151,9 +161,10 @@ evaluate_driver_solutions_task:
           "consRisks": ["Risiko 1", ...],
           "assumptionsQuantifications": ["Annahme 1", ...],
           "tradeOffs": ["Trade-off 1", ...],
+          "relevantCodePassages": ["Dateipfad und Code-Ausschnitt 1", "Dateipfad und Code-Ausschnitt 2", ...],
           "solutionAdequacy": "NO|PARTIAL|FULL",
           "adequacyNotes": "Begründung der Bewertung"
         }
       ]
     }
-  expected_output: "Ein perfekt strukturiertes JSON-Objekt mit einem Driver Solution Template für den aktuellen Treiber."
+  expected_output: "Ein perfekt strukturiertes JSON-Objekt mit einem Driver Solution Template für den aktuellen Treiber, inklusive relevantCodePassages mit klar getrenntem Dateipfad und Code-Ausschnitt (Format: 'FILE: /path/to/file.py\\n\\nCONTENT: <code>...<code>')."
