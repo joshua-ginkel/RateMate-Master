@@ -1,11 +1,11 @@
 import os
 import pickle
 import chromadb
-from fastapi import APIRouter, BackgroundTasks, HTTPException, Query
-from fastapi.responses import StreamingResponse
-from typing import Any, List
+from fastapi import APIRouter, BackgroundTasks, HTTPException
+from typing import Any
 import traceback
-from pathlib import Path
+import numpy as np
+from umap import UMAP as UMAPModel
 
 from models.repository_model import (
     CloneRepositoryRequest,
@@ -239,8 +239,6 @@ async def get_umap_visualization(workspace_id: str, n_neighbors: int = 15, n_com
     und speichert es. Neue Dokumente/Änderungen werden per .transform() stabil in denselben Raum projiziert.
     """
     try:
-        import numpy as np
-        from umap import UMAP as UMAPModel
         
         client = chromadb.HttpClient(host="chromadb", port=8000)
         

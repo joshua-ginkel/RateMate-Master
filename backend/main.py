@@ -25,6 +25,10 @@ from api.progress_stream import (
     router as progress_router
 )
 
+from api.sac import (
+    router as sac_router
+)
+
 app = FastAPI(
     title="Architecture Evaluation Backend",
     version="1.0.0"
@@ -43,6 +47,7 @@ app.include_router(dic_router)
 app.include_router(workspace_router)
 app.include_router(reports_router)
 app.include_router(progress_router)
+app.include_router(sac_router)
 
 
 @app.get("/")

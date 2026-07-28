@@ -39,7 +39,6 @@ collect_doubts_project_task:
     A consolidated list of project-level validation doubts and compliance issues.
   agent: external_validator
 
-
 transform_task:
   description: |
     Analysiere die folgenden Bedenken der Stakeholder:
@@ -69,6 +68,42 @@ judge_task:
   expected_output: "Ein perfekt validiertes JSON-Objekt entsprechend der Pydantic-Struktur."
   agent: judge_agent
 
+identify_architecture_decisions_task:
+  description: >
+    Du identifizierst alle Architektur-Entscheidungen im System des Workspace "{workspace_id}".
+    STEP 1: Nutze das 'rag_search' Tool MINDESTENS 3-4 MAL mit verschiedenen Suchbegriffen wie "Architektur-entscheidung", "Design-entscheidung", "System-entscheidung", "Architektur-muster", "System-architektur", "Entscheidungs-dokumentation".
+    STEP 2: Für jede gefundene Entscheidung extrahiere: Titel, Beschreibung, Kontext (Warum wurde die Entscheidung getroffen?), Folgen (Auswirkungen der Entscheidung).
+    STEP 3: Sammle alle relevanten Codepassagen mit exakten Dateipfaden, die die Entscheidungen implementieren.
+    STEP 4: Sammle alle relevanten Dokumentationsstellen mit URLs/Seitennamen, die die Entscheidungen beschreiben.
+    STEP 5: Erstelle für jede Architektur-Entscheidung ein detailliertes technisches Mermaid-Diagramm. Dieses Diagramm MUSS die tatsächliche Systemarchitektur, beteiligte Software-Komponenten, Klassen, Schnittstellen oder den Datenfluss abbilden, die durch diese Entscheidung definiert wurden. Zeichne KEINE abstrakten Entscheidungsbäume.
+  expected_output: >
+    JSON mit folgender Struktur:
+    {
+      "decisions": [
+        {
+          "decisionId": "DEC.1",
+          "title": "Kurzer Titel der Entscheidung",
+          "description": "Detaillierte Beschreibung der Entscheidung",
+          "context": "Kontext und Gründe für die Entscheidung",
+          "consequences": "Folgen und Auswirkungen der Entscheidung",
+          "mermaidDiagram": "graph TD\n    A[Web Frontend] -->|REST API| B[Backend Service]\n    B --> C[(PostgreSQL Database)]",
+          "relevantCodePassages": [
+            "FILE: /path/to/file.py\n\nCONTENT: <code>"
+          ],
+          "relevantDocumentation": [
+            "DOC: /path/to/doc.html\n\nCONTENT: <text>"
+          ]
+        }
+      ]
+    }
+    WICHTIG: Das 'mermaidDiagram' MUSS echte technische Architektur (wie Services, Module, Datenbanken, APIs, Klassen, Schnittstellen oder Datenfluss) zeigen, basierend auf den gefundenen Codepassagen und Dokumentation. Es darf unter keinen Umständen ein abstraktes Entscheidungsdiagramm ("Start -> Entscheidung") sein!
+    WICHTIG: Das Diagramm soll die konkrete Architektur des Systems abbilden, nicht den Entscheidungsprozess.
+    WICHTIG: Verwende die gefundenen Codepassagen und Dokumentation, um das Diagramm mit konkreten Komponentennamen, Klassennamen, API-Endpunkten und Datenflüssen zu füllen.
+    WICHTIG: Die Felder 'title', 'description', 'context' und 'consequences' MÜSSEN als einfacher zusammenhängender Text (String) zurückgegeben werden. Verwende für diese Felder NIEMALS Arrays/Listen!
+    WICHTIG: Jede Entscheidung muss mindestens 2-3 relevante Codepassagen und 1-2 Dokumentationsstellen haben.
+    WICHTIG: Wenn das RAG-Tool keine Ergebnisse liefert, verwende trotzdem die verfügbaren Informationen.
+  agent: architect
+
 evaluate_architecture_adequacy_task:
   description: >
     Du evaluierst die hochgradige Architektur des Workspace "{workspace_id}" im Hinblick auf die definierten Architekturtreiber.
@@ -89,7 +124,6 @@ evaluate_implementation_adequacy_task:
   expected_output: >
     Knappe, detaillierte Entwickler-Notizen (max. 5 Stichpunkte) über Implementierungsrisiken oder -stärken.
   agent: developer
-
 
 evaluate_project_adequacy_task:
   description: >
@@ -139,7 +173,7 @@ evaluate_driver_solutions_task:
        - consRisks: Nachteile und Risiken
        - assumptionsQuantifications: Annahmen und Quantifizierungen
        - tradeOffs: Kompromisse
-       - relevantCodePassages: Speichere hier die relevanten Codepassagen als **eigene Einträge** mit **klar getrenntem Dateipfad und Code**. Jeder Eintrag sollte das Format 'FILE: /path/to/file.py\\n\\nCONTENT: <code>' verwenden. **NICHT UMFORMULIEREN, NICHT KÜRZEN, NICHT VERÄNDERN!**
+       - relevantCodePassages: Speichere hier die relevanten Codepassagen als **eigene Einträge** mit **klar getrenntem Dateipfad und Code**. Jeder Eintrag sollte das Format 'FILE: /path/to/file.py\n\nCONTENT: <code>' verwenden. **NICHT UMFORMULIEREN, NICHT KÜRZEN, NICHT VERÄNDERN!**
     
     6. BEWERTUNG (Solution Adequacy):
        Bewerte den Treiber mit einer Skala von:
@@ -167,4 +201,4 @@ evaluate_driver_solutions_task:
         }
       ]
     }
-  expected_output: "Ein perfekt strukturiertes JSON-Objekt mit einem Driver Solution Template für den aktuellen Treiber, inklusive relevantCodePassages mit klar getrenntem Dateipfad und Code-Ausschnitt (Format: 'FILE: /path/to/file.py\\n\\nCONTENT: <code>...<code>')."
+  expected_output: "Ein perfekt strukturiertes JSON-Objekt mit einem Driver Solution Template für den aktuellen Treiber, inklusive relevantCodePassages mit klar getrenntem Dateipfad und Code-Ausschnitt (Format: 'FILE: /path/to/file.py\n\nCONTENT: <code>...<code>')."

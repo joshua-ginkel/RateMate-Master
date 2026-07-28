@@ -1,9 +1,9 @@
 import os
 import traceback
 from fastapi import APIRouter, Query, UploadFile, File, HTTPException, Body, BackgroundTasks
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel
-from typing import Optional, List
+from typing import Optional, List, Dict, Any
 
 from services.sac.service import sac_service
 from services.rag_service import rag_service
@@ -101,6 +101,18 @@ def get_sac_drivers(workspace_id: str):
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Fehler beim Laden der Treiber: {str(e)}")
     
+@router.post("/identify-architecture-decisions/{workspace_id}")
+async def identify_architecture_decisions(workspace_id: str):
+    """Schritt 0: Identifiziert Architektur-Entscheidungen im System."""
+    try:
+        results = await sac_service.identify_architecture_decisions(workspace_id)
+        return results
+    except Exception as e:
+        print("\n" + "="*50 + " CRITICAL BACKEND ERROR " + "="*50)
+        traceback.print_exc()
+        print("="*124 + "\n")
+        raise HTTPException(status_code=500, detail=f"Fehler bei der Identifizierung von Architektur-Entscheidungen: {str(e)}")
+    
 
 @router.get("/fetch-multi-page/{workspace_id}")
 async def fetch_multi_page_sac(
@@ -130,3 +142,8 @@ async def chat(workspace_id: str, request: ChatRequest):
         return {"answer": answer}
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Chat-Fehler: {str(e)}")
+
+
+class IdentifyArchitectureDecisionsResponse(BaseModel):
+    decisions: List[Dict[str, Any]]
+    total_decisions: int

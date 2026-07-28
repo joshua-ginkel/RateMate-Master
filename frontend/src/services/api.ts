@@ -1,4 +1,5 @@
 import { ArchitectureDriver } from "../components/ArchitectureDriversTable";
+import { ArchitectureDecision } from "../components/CollapsibleArchitectureDecisions";
 
 const API_BASE =
   "http://localhost:8000";
@@ -427,5 +428,26 @@ export async function getIndexingStatus(workspaceId: string): Promise<IndexingSt
     };
   }
   
+  return response.json();
+}
+
+export interface IdentifyArchitectureDecisionsResponse {
+  decisions: ArchitectureDecision[];
+  total_decisions: number;
+}
+
+export async function identifyArchitectureDecisions(workspaceId: string): Promise<IdentifyArchitectureDecisionsResponse> {
+  const response = await fetch(`${API_BASE}/api/sac/identify-architecture-decisions/${workspaceId}`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json"
+    }
+  });
+
+  if (!response.ok) {
+    const errorData = await response.json().catch(() => ({ detail: "Unbekannter Serverfehler" }));
+    throw new Error(errorData.detail || "Fehler bei der Identifizierung von Architektur-Entscheidungen.");
+  }
+
   return response.json();
 }

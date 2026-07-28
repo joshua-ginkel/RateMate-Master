@@ -1,11 +1,10 @@
 import os
 import json
-from typing import List
-from pydantic import BaseModel, Field
+from typing import Any, List
+from pydantic import BaseModel, Field, field_validator
 
 from crewai import Agent, Crew, Process, Task
 from crewai.project import CrewBase, agent, task
-from crewai.agents.agent_builder.base_agent import BaseAgent
 
 from tools.local_repo_tools import LocalListFilesTool, LocalReadFileTool
 from tools.rag_search_tool import RagSearchTool
@@ -72,6 +71,34 @@ class DriverSolutionListSchema(BaseModel):
     driver_solutions: List[DriverSolutionTemplate] = Field(
         default_factory=list,
         description="Die vollständige Liste der Driver Solution Templates mit Solution Adequacy Bewertungen."
+    )
+
+
+class ArchitectureDecision(BaseModel):
+    decisionId: str = Field(..., description="Eindeutige ID der Entscheidung (Format: DEC.[NR])")
+    title: str = Field(..., description="Kurzer Titel der Entscheidung")
+    description: str = Field(..., description="Detaillierte Beschreibung der Entscheidung")
+    context: str = Field(..., description="Kontext und Gründe für die Entscheidung")
+    consequences: str = Field(..., description="Folgen und Auswirkungen der Entscheidung")
+    mermaidDiagram: str = Field(default="", description="Mermaid-Diagramm zur visuellen Darstellung der Entscheidung")
+    relevantCodePassages: List[str] = Field(default_factory=list, description="Relevante Codepassagen mit Dateipfad")
+    relevantDocumentation: List[str] = Field(default_factory=list, description="Relevante Dokumentationsstellen mit URL/Seitenname")
+
+    @field_validator('title', 'description', 'context', 'consequences', mode='before')
+    @classmethod
+    def force_string(cls, value: Any) -> str:
+        if isinstance(value, list):
+            # Verbindet die Elemente der Liste zu einem einzigen String
+            return " | ".join(str(x) for x in value)
+        if value is None:
+            return ""
+        return str(value)
+    
+
+class ArchitectureDecisionListSchema(BaseModel):
+    decisions: List[ArchitectureDecision] = Field(
+        default_factory=list,
+        description="Die vollständige Liste der identifizierten Architektur-Entscheidungen."
     )
 
 
@@ -161,6 +188,10 @@ class AppCrewManager:
     def evaluate_driver_solutions_task(self) -> Task:
         return Task(config=self.tasks_config["evaluate_driver_solutions_task"], output_pydantic=DriverSolutionListSchema) # type: ignore
 
+    @task
+    def identify_architecture_decisions_task(self) -> Task:
+        return Task(config=self.tasks_config["identify_architecture_decisions_task"], output_pydantic=ArchitectureDecisionListSchema, agent=self.architect()) # type: ignore
+
     # ==========================
     # FLOWS (Unsere Crews)
     # ==========================
@@ -209,6 +240,15 @@ class AppCrewManager:
                     self.developer(), # type: ignore
                     self.external_validator()], # type: ignore
             tasks=[self.evaluate_driver_solutions_task()], # type: ignore
+            process=Process.sequential,  # type: ignore
+            verbose=True  # type: ignore
+        )
+
+    def architecture_decisions_crew(self) -> Crew:
+        """Identifiziert Architektur-Entscheidungen im System (SAC Step 0 - Vorbereitung)."""
+        return Crew(  # type: ignore
+            agents=[self.architect()], # type: ignore
+            tasks=[self.identify_architecture_decisions_task()], # type: ignore
             process=Process.sequential,  # type: ignore
             verbose=True  # type: ignore
         )

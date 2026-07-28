@@ -34,5 +34,8 @@ class SACService:
         """Chat-Endpunkt mit RAG-Unterstützung"""
         return await self._evaluator.chat(workspace_id, question)
 
+    async def identify_architecture_decisions(self, workspace_id: str) -> Dict[str, Any]:
+        return await self._evaluator.identify_architecture_decisions(workspace_id)
+
 # Singleton-Instanz für die Applikation bereitstellen
 sac_service = SACService()

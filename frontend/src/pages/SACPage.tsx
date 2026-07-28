@@ -3,8 +3,9 @@ import FileUpload from "../components/FileUpload";
 import { ArchitectureDriver } from "../components/ArchitectureDriversTable";
 import StakeholderModeSelector, { StakeholderMode } from "../components/StakeholderModeSelector";
 import CollapsibleArchitectureDriver from "../components/CollapsibleArchitectureDriver";
-import { evaluateWorkspace, evaluateDriverSolutions, getProgressStreamUrl, uploadWorkspaceFiles, getWorkspaceDrivers, getWorkspaceDocumentUrl, crawlDocumentUrl, chat, checkDocumentExists, getRepositoryFiles, getCrawlUrl, getProxyWebsiteUrl } from "../services/api";
+import { evaluateWorkspace, evaluateDriverSolutions, getProgressStreamUrl, uploadWorkspaceFiles, getWorkspaceDrivers, getWorkspaceDocumentUrl, crawlDocumentUrl, chat, checkDocumentExists, getRepositoryFiles, getCrawlUrl, getProxyWebsiteUrl, identifyArchitectureDecisions } from "../services/api";
 import CollapsibleDriverSolution from "../components/CollapsibleDriverSolution";
+import CollapsibleArchitectureDecisions, { ArchitectureDecision } from "../components/CollapsibleArchitectureDecisions";
 import ChatInterface from "../components/Chat";
 
 interface SACPageProps {
@@ -98,6 +99,11 @@ export default function SACPage({
 
   // Expand/Collapse State for Driver Solutions
   const [expandedDrivers, setExpandedDrivers] = useState<Set<string>>(new Set());
+
+  // State für Architektur-Entscheidungen
+  const [architectureDecisions, setArchitectureDecisions] = useState<ArchitectureDecision[]>([]);
+  const [expandedArchitectureDecisions, setExpandedArchitectureDecisions] = useState<boolean>(false);
+  const [isIdentifyingDecisions, setIsIdentifyingDecisions] = useState<boolean>(false);
 
   const toggleDriverExpansion = (driverId: string) => {
     setExpandedDrivers(prev => {
@@ -360,6 +366,29 @@ export default function SACPage({
     }
   };
 
+  // 5b. ARCHITEKTUR-ENTSCHEIDUNGEN IDENTIFIZIEREN
+  const handleIdentifyArchitectureDecisions = async () => {
+    if (!workspaceId) return;
+
+    try {
+      setIsIdentifyingDecisions(true);
+      setCurrentStep("Architektur-Entscheidungen werden identifiziert... (Dauer ca. 30-60s)");
+
+      const result = await identifyArchitectureDecisions(workspaceId);
+      console.log("[SAC] Architecture decisions result:", result);
+
+      setArchitectureDecisions(result.decisions || []);
+
+      setCurrentStep(`Identifiziert: ${result.total_decisions} Architektur-Entscheidung(en)`);
+    } catch (err: any) {
+      console.error("Identify architecture decisions failed:", err);
+      setCurrentStep("Fehler bei der Identifizierung von Architektur-Entscheidungen.");
+      alert("Fehler: " + (err.message || "Unbekannter Fehler"));
+    } finally {
+      setIsIdentifyingDecisions(false);
+    }
+  };
+
   // 5. EVALUIERUNG STARTEN
   const handleRunAdequacyCheck = async () => {
     if (!workspaceId || !documentReady) return;
@@ -504,6 +533,79 @@ export default function SACPage({
     } finally {
       setIsEvaluating(false);
     }
+  };
+
+  // 6. UPDATE-FUNKTIONEN FÜR ARCHITEKTUR-ENTSCHEIDUNGEN
+  const handleAddArchitectureDecision = () => {
+    const newDecision: ArchitectureDecision = {
+      decisionId: `DEC.${architectureDecisions.length + 1}`,
+      title: "Neue Entscheidung",
+      description: "",
+      context: "",
+      consequences: "",
+      relevantCodePassages: [],
+      relevantDocumentation: [],
+      mermaidDiagram: ""
+    };
+    setArchitectureDecisions(prev => [...prev, newDecision]);
+  };
+
+  const handleDeleteArchitectureDecision = (decisionId: string) => {
+    setArchitectureDecisions(prev => prev.filter(d => d.decisionId !== decisionId));
+  };
+
+  const handleUpdateArchitectureDecision = (decisionId: string, field: keyof ArchitectureDecision, value: string) => {
+    setArchitectureDecisions(prev => prev.map(d => 
+      d.decisionId === decisionId ? { ...d, [field]: value } : d
+    ));
+  };
+
+  const handleUpdateCodePassage = (decisionId: string, codePassageIndex: number, value: string) => {
+    setArchitectureDecisions(prev => prev.map(d => {
+      if (d.decisionId !== decisionId) return d;
+      const newPassages = [...d.relevantCodePassages];
+      newPassages[codePassageIndex] = value;
+      return { ...d, relevantCodePassages: newPassages };
+    }));
+  };
+
+  const handleUpdateDocumentation = (decisionId: string, docIndex: number, value: string) => {
+    setArchitectureDecisions(prev => prev.map(d => {
+      if (d.decisionId !== decisionId) return d;
+      const newDocs = [...d.relevantDocumentation];
+      newDocs[docIndex] = value;
+      return { ...d, relevantDocumentation: newDocs };
+    }));
+  };
+
+  const handleAddCodePassage = (decisionId: string) => {
+    setArchitectureDecisions(prev => prev.map(d => {
+      if (d.decisionId !== decisionId) return d;
+      return { ...d, relevantCodePassages: [...d.relevantCodePassages, "FILE: \n\nCONTENT: "] };
+    }));
+  };
+
+  const handleAddDocumentation = (decisionId: string) => {
+    setArchitectureDecisions(prev => prev.map(d => {
+      if (d.decisionId !== decisionId) return d;
+      return { ...d, relevantDocumentation: [...d.relevantDocumentation, "DOC: \n\nCONTENT: "] };
+    }));
+  };
+
+  const handleDeleteCodePassage = (decisionId: string, codePassageIndex: number) => {
+    setArchitectureDecisions(prev => prev.map(d => {
+      if (d.decisionId !== decisionId) return d;
+      const newPassages = d.relevantCodePassages.filter((_, idx) => idx !== codePassageIndex);
+      return { ...d, relevantCodePassages: newPassages };
+    }));
+  };
+
+  const handleDeleteDocumentation = (decisionId: string, docIndex: number) => {
+    setArchitectureDecisions(prev => prev.map(d => {
+      if (d.decisionId !== decisionId) return d;
+      const newDocs = d.relevantDocumentation.filter((_, idx) => idx !== docIndex);
+      return { ...d, relevantDocumentation: newDocs };
+    }));
   };
 
   const documentReady = hasDocument || localHasDocument;
@@ -731,6 +833,24 @@ export default function SACPage({
           {/* START-BUTTON */}
           <div>
             <button
+              disabled={isIdentifyingDecisions || isEvaluating || isUploading || isCrawling || !documentReady || !workspaceId}
+              onClick={handleIdentifyArchitectureDecisions}
+              style={{
+                width: "100%",
+                background: (!isIdentifyingDecisions && documentReady && workspaceId) ? "#3b82f6" : "#ccc",
+                color: "#fff",
+                border: "none",
+                padding: "12px",
+                borderRadius: "4px",
+                fontSize: "14px",
+                cursor: (!isIdentifyingDecisions && documentReady && workspaceId) ? "pointer" : "not-allowed",
+                fontWeight: "bold",
+                marginBottom: "12px"
+              }}
+            >
+              {isIdentifyingDecisions ? "Architektur-Entscheidungen werden identifiziert..." : "Architektur-Entscheidungen identifizieren"}
+            </button>
+            <button
               disabled={isEvaluating || isUploading || isCrawling || !documentReady || !workspaceId || !hasSimulatedStakeholders}
               onClick={handleRunAdequacyCheck}
               style={{
@@ -804,6 +924,28 @@ export default function SACPage({
               }}
             />
           ))}
+
+          {/* ARCHITEKTUR-ENTSCHEIDUNGEN */}
+          {architectureDecisions.length > 0 && (
+            <div style={{ marginTop: "20px" }}>
+              <h3>2. Architektur-Entscheidungen (RAG-basiert)</h3>
+              <CollapsibleArchitectureDecisions
+                decisions={architectureDecisions}
+                isExpanded={expandedArchitectureDecisions}
+                onToggleExpand={() => setExpandedArchitectureDecisions(prev => !prev)}
+                onAddDecision={handleAddArchitectureDecision}
+                onDeleteDecision={handleDeleteArchitectureDecision}
+                onUpdateDecision={handleUpdateArchitectureDecision}
+                onUpdateCodePassage={handleUpdateCodePassage}
+                onUpdateDocumentation={handleUpdateDocumentation}
+                onAddCodePassage={handleAddCodePassage}
+                onAddDocumentation={handleAddDocumentation}
+                onDeleteCodePassage={handleDeleteCodePassage}
+                onDeleteDocumentation={handleDeleteDocumentation}
+                disabled={isIdentifyingDecisions || isEvaluating || isUploading || isCrawling}
+              />
+            </div>
+          )}
 
           {/* DRIVER SOLUTIONS MIT AMPEL */}
           {driverSolutions.length > 0 && (

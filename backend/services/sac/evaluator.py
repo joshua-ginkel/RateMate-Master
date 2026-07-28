@@ -120,7 +120,7 @@ class SACEvaluator:
         print("="*80)
         
         workspace_path = os.path.join(WORKSPACES_DIR, workspace_id)
-        repo_path = os.path.join(workspace_path, "repo")
+        repo_path = os.path.join(workspace_path, "repository")
         drivers_json_path = os.path.join(workspace_path, "architecture_drivers.json")
         
         print(f"[EVALUATOR] workspace_path: {workspace_path}")
@@ -423,3 +423,89 @@ class SACEvaluator:
             
         except Exception as e:
             return f"Fehler bei der Chat-Anfrage: {str(e)}"
+
+    async def identify_architecture_decisions(self, workspace_id: str) -> Dict[str, Any]:
+        """Identifiziert Architektur-Entscheidungen im System."""
+        print("\n" + "="*80)
+        print(f"[EVALUATOR] identify_architecture_decisions START")
+        print(f"[EVALUATOR] workspace_id: {workspace_id}")
+        print("="*80)
+        
+        workspace_path = os.path.join(WORKSPACES_DIR, workspace_id)
+        repo_path = os.path.join(workspace_path, "repository")
+        
+        print(f"[EVALUATOR] workspace_path: {workspace_path}")
+        print(f"[EVALUATOR] repo_path: {repo_path}")
+        
+        if not os.path.exists(repo_path):
+            print(f"[EVALUATOR] WARNING: repo_path existiert nicht: {repo_path}")
+            return {
+                "decisions": [],
+                "total_decisions": 0
+            }
+        
+        manager: AppCrewManager = AppCrewManager()
+        decisions = []
+        
+        # Architekt-Agent für die Aufgabe verwenden
+        manager: AppCrewManager = AppCrewManager()
+        task = manager.identify_architecture_decisions_task()  # type: ignore
+        
+        # RAG-Tool mit workspace_id initialisieren
+        for tool in getattr(task, "tools", []):
+            if getattr(tool, "name", None) == "rag_search":
+                tool.workspace_id = workspace_id
+        
+        isolated_crew = Crew(
+            agents=[manager.architect()],  # type: ignore
+            tasks=[task],
+            process=Process.sequential,
+            verbose=True
+        )
+        
+        inputs = {
+            "workspace_id": workspace_id,
+            "repo_path": repo_path,
+            "topic": "Identify Architecture Decisions"
+        }
+        
+        print(f"[EVALUATOR] Calling isolated_crew.kickoff_async...")
+        
+        result = await isolated_crew.kickoff_async(inputs=inputs)
+        
+        print(f"[EVALUATOR] result received")
+        print(f"[EVALUATOR] result type: {type(result)}")
+        
+        pydantic_output = getattr(result, "pydantic", None)
+        if pydantic_output and hasattr(pydantic_output, "decisions"):
+            decisions = [d.model_dump() for d in pydantic_output.decisions]
+            print(f"[EVALUATOR] pydantic decisions: {len(decisions)}")
+        else:
+            raw = getattr(result, "raw", "[]")
+            print(f"[EVALUATOR] no pydantic output, trying to parse raw JSON...")
+            json_match = re.search(r"(\{.*\"decisions\".*\})", raw, re.DOTALL)
+            if json_match:
+                parsed = json.loads(json_match.group(1), strict=False)
+                decisions = parsed.get("decisions", [])
+                print(f"[EVALUATOR] parsed decisions: {len(decisions)}")
+            else:
+                print(f"[EVALUATOR] WARNING: No decisions found in raw output!")
+        
+        print(f"[EVALUATOR] total decisions: {len(decisions)}")
+        print("="*80 + "\n")
+        
+        # Konvertiere Listen zu Strings für consequences und andere Felder
+        for decision in decisions:
+            if isinstance(decision.get("consequences"), list):
+                decision["consequences"] = " | ".join(str(x) for x in decision["consequences"])
+            if isinstance(decision.get("context"), list):
+                decision["context"] = " | ".join(str(x) for x in decision["context"])
+            if isinstance(decision.get("description"), list):
+                decision["description"] = " | ".join(str(x) for x in decision["description"])
+            if isinstance(decision.get("title"), list):
+                decision["title"] = " | ".join(str(x) for x in decision["title"])
+        
+        return {
+            "decisions": decisions,
+            "total_decisions": len(decisions)
+        }

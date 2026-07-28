@@ -200,19 +200,23 @@ export default function CollapsibleArchitectureDriver({
               <div style={cellValueStyle}>{driver.driverId}</div>
               
               <div style={cellNameStyle}>Status</div>
-              <div style={cellValueStyle}>Realized</div>
+              <div style={cellValueStyle}>
+                <EditableField value={driver.status || "Draft"} onSave={(val) => handleFieldChange("status", val)} disabled={disabled} />
+              </div>
               
               <div style={cellNameStyle}>Priority</div>
-              <div style={cellValueStyle}>High</div>
+              <div style={cellValueStyle}>
+                <EditableField value={driver.priority || "Medium"} onSave={(val) => handleFieldChange("priority", val)} disabled={disabled} />
+              </div>
             </div>
 
             {/* Responsibilities Table */}
             <div style={{ display: "grid", gridTemplateColumns: "1fr 2.5fr", borderTop: `1px solid ${colors.border}`, borderLeft: `1px solid ${colors.border}`, alignContent: "start" }}>
               <div style={{ ...boxHeaderStyle, gridColumn: "1 / 3" }}>Responsibilities</div>
-              <div style={cellNameStyle}>Supporter</div><div style={cellValueStyle}></div>
-              <div style={cellNameStyle}>Sponsor</div><div style={cellValueStyle}></div>
-              <div style={cellNameStyle}>Author</div><div style={cellValueStyle}></div>
-              <div style={cellNameStyle}>Inspector</div><div style={cellValueStyle}></div>
+              <div style={cellNameStyle}>Supporter</div><div style={cellValueStyle}><EditableField value={driver.supporter || ""} onSave={(val) => handleFieldChange("supporter", val)} disabled={disabled} /></div>
+              <div style={cellNameStyle}>Sponsor</div><div style={cellValueStyle}><EditableField value={driver.sponsor || ""} onSave={(val) => handleFieldChange("sponsor", val)} disabled={disabled} /></div>
+              <div style={cellNameStyle}>Author</div><div style={cellValueStyle}><EditableField value={driver.author || ""} onSave={(val) => handleFieldChange("author", val)} disabled={disabled} /></div>
+              <div style={cellNameStyle}>Inspector</div><div style={cellValueStyle}><EditableField value={driver.inspector || ""} onSave={(val) => handleFieldChange("inspector", val)} disabled={disabled} /></div>
             </div>
           </div>
 
@@ -235,7 +239,7 @@ export default function CollapsibleArchitectureDriver({
             </div>
             <div style={cellQuantifyValueStyle}>
               <ul style={listStyle}>
-                <li>Previous starts &gt;= 1</li>
+                <li><EditableField value={driver.environmentQuantification || ""} onSave={(val) => handleFieldChange("environmentQuantification", val)} disabled={disabled} /></li>
               </ul>
             </div>
 
@@ -250,7 +254,11 @@ export default function CollapsibleArchitectureDriver({
                 disabled={disabled} 
               />
             </div>
-            <div style={cellQuantifyValueStyle}></div>
+            <div style={cellQuantifyValueStyle}>
+              <ul style={listStyle}>
+                <li><EditableField value={driver.stimulusQuantification || ""} onSave={(val) => handleFieldChange("stimulusQuantification", val)} disabled={disabled} /></li>
+              </ul>
+            </div>
 
             {/* Row 3: Response */}
             <div style={cellNameStyle}>Response</div>
@@ -265,8 +273,7 @@ export default function CollapsibleArchitectureDriver({
             </div>
             <div style={cellQuantifyValueStyle}>
               <ul style={listStyle}>
-                <li>Initial startup time &lt; 1s</li>
-                <li>Full startup time &lt; 5s</li>
+                <li><EditableField value={driver.responseQuantification || ""} onSave={(val) => handleFieldChange("responseQuantification", val)} disabled={disabled} /></li>
               </ul>
             </div>
           </div>
