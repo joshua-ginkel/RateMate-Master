@@ -1,5 +1,8 @@
 from dotenv import load_dotenv
 
+from phoenix_tracing import configure_phoenix
+from opentelemetry.instrumentation.fastapi import FastAPIInstrumentor
+
 load_dotenv()
 
 from fastapi import FastAPI
@@ -29,26 +32,28 @@ from api.sac import (
     router as sac_router
 )
 
-app = FastAPI(
-    title="Architecture Evaluation Backend",
-    version="1.0.0"
-)
+# 1. Phoenix initialisieren
+configure_phoenix()
 
+# 2. FastAPI App erstellen
+app = FastAPI(title="Architecture Evaluation Backend", version="1.0.0")
+
+# 3. Middleware hinzufügen
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
     allow_credentials=True,
     allow_methods=["*"],
-    allow_headers=["*"]
+    allow_headers=["*"],
 )
 
+# 4. Alle Router einbinden
 app.include_router(repository_router)
 app.include_router(dic_router)
 app.include_router(workspace_router)
 app.include_router(reports_router)
 app.include_router(progress_router)
 app.include_router(sac_router)
-
 
 @app.get("/")
 async def root():
@@ -64,7 +69,6 @@ async def health():
     return {
         "status": "UP"
     }
-
 
 if __name__ == "__main__":
     import uvicorn

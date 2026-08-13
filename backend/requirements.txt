@@ -7,20 +7,23 @@ crewai-tools
 pydantic
 
 sqlalchemy
-psycopg2-binary
 
 python-multipart
 python-dotenv
 
-langchain
 langchain-community
 langchain-chroma
 langchain-ollama
 langchain-openai
 chromadb
-sentence-transformers
 tiktoken
 litellm
+
+arize-phoenix
+openinference-instrumentation-openai
+openinference-instrumentation-crewai
+openinference-instrumentation-langchain
+opentelemetry-instrumentation-fastapi
 
 PyPDF2
 
