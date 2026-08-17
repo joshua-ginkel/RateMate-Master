@@ -2,10 +2,12 @@ import os
 import json
 import re
 from pathlib import Path
+import traceback
 from typing import Optional, List, Dict, Any
 from crewai import Crew, Process
 from crew import AppCrewManager
 from services.sac.utils import log_progress
+from services.rag_service import rag_service
 
 WORKSPACES_DIR = "./workspaces"
 
@@ -509,3 +511,128 @@ class SACEvaluator:
             "decisions": decisions,
             "total_decisions": len(decisions)
         }
+
+    async def transform_business_goals(self, workspace_id: str, drivers: List[Dict[str, Any]]) -> Dict[str, Any]:
+        """Transformiert Business Goals in Functional/Quality Requirements."""
+        print("\n" + "="*80)
+        print(f"[EVALUATOR] transform_business_goals START")
+        print(f"[EVALUATOR] workspace_id: {workspace_id}")
+        print(f"[EVALUATOR] drivers count: {len(drivers)}")
+        print("="*80)
+        
+        workspace_path = os.path.join(WORKSPACES_DIR, workspace_id)
+        repo_path = os.path.join(workspace_path, "repository")
+        drivers_json_path = os.path.join(workspace_path, "architecture_drivers.json")
+        
+        # Filtere nur Business Goals Treiber
+        business_goals = [d for d in drivers if d.get("driverName", "").lower().startswith("business")]
+        print(f"[EVALUATOR] business goals found: {len(business_goals)}")
+        
+        if not business_goals:
+            print("[EVALUATOR] WARNING: No business goals found in drivers")
+            return {
+                "transformed_drivers": [],
+                "total_transformed": 0
+            }
+        
+        drivers_content = json.dumps({"drivers": business_goals}, ensure_ascii=False)
+        
+        # Lade Dokumentation in RAG-Service
+        docs_path = Path(os.path.join(workspace_path, "uploads"))
+        if docs_path.exists():
+            doc_files = list(docs_path.glob("*.pdf")) + list(docs_path.glob("*.html"))
+            if doc_files:
+                print(f"[EVALUATOR] Found {len(doc_files)} documentation files, preparing RAG...")
+                for doc_file in doc_files:
+                    print(f"[EVALUATOR] Preparing documentation: {doc_file}")
+                    await self.prepare_documentation(workspace_id, doc_file)
+        
+        manager: AppCrewManager = AppCrewManager()
+        
+        try:
+            # Transformer Agent und Task verwenden
+            agent = manager.transformer()  # type: ignore
+            task = manager.transform_business_goals_task()  # type: ignore
+            
+            # RAG-Tool zum Agenten hinzufügen
+            if not hasattr(agent, "tools"):
+                agent.tools = []
+            
+            rag_tool = manager.rag_tool(workspace_id)  # type: ignore
+            agent.tools.append(rag_tool)
+            
+            inputs = {
+                "workspace_id": workspace_id,
+                "repo_path": repo_path,
+                "architecture_drivers": drivers_content,
+                "topic": "Transform Business Goals to Functional/Quality Requirements"
+            }
+            
+            isolated_crew = Crew(
+                agents=[agent],
+                tasks=[task],
+                process=Process.sequential,
+                verbose=True
+            )
+            
+            result = await isolated_crew.kickoff_async(inputs=inputs)
+            raw_output = getattr(result, "raw", "[]")
+            
+            print(f"[EVALUATOR] raw output length: {len(raw_output)}")
+            
+            # Versuche Pydantic Output zu parsen
+            pydantic_output = None
+            try:
+                # Versuche, den Output als JSON zu parsen
+                if raw_output.startswith("["):
+                    parsed = json.loads(raw_output)
+                    if isinstance(parsed, list):
+                        pydantic_output = parsed
+            except json.JSONDecodeError:
+                print("[EVALUATOR] WARNING: Could not parse raw output as JSON")
+            
+            transformed_drivers = []
+            if pydantic_output:
+                transformed_drivers = pydantic_output
+            else:
+                # Fallback: versuche, JSON im Raw Output zu finden
+                json_match = re.search(r"(\{.*\})", raw_output, re.DOTALL)
+                if json_match:
+                    try:
+                        transformed_drivers = json.loads(json_match.group(1))
+                    except json.JSONDecodeError:
+                        print("[EVALUATOR] WARNING: Could not parse transformed drivers from raw output")
+            
+            print(f"[EVALUATOR] transformed drivers count: {len(transformed_drivers)}")
+            print("="*80 + "\n")
+            
+            return {
+                "transformed_drivers": transformed_drivers,
+                "total_transformed": len(transformed_drivers)
+            }
+            
+        except Exception as e:
+            print("\n" + "="*50 + " CRITICAL ERROR " + "="*50)
+            traceback.print_exc()
+            print("="*124 + "\n")
+            raise e
+
+    async def prepare_documentation(self, workspace_id: str, doc_path: Path):
+        """Lädt die Dokumentation in den RAG-Service."""
+        print("\n" + "="*80)
+        print(f"[EVALUATOR] prepare_documentation START")
+        print(f"[EVALUATOR] workspace_id: {workspace_id}")
+        print(f"[EVALUATOR] doc_path: {doc_path}")
+        print("="*80)
+        
+        try:
+            await rag_service.prepare_documentation(workspace_id, doc_path)
+            print("[EVALUATOR] prepare_documentation completed successfully")
+            print("="*80 + "\n")
+        except Exception as e:
+            print("\n" + "="*50 + " CRITICAL ERROR " + "="*50)
+            print(f"[EVALUATOR] Error in prepare_documentation: {str(e)}")
+            import traceback
+            traceback.print_exc()
+            print("="*124 + "\n")
+            raise e

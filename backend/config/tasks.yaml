@@ -104,6 +104,39 @@ identify_architecture_decisions_task:
     WICHTIG: Wenn das RAG-Tool keine Ergebnisse liefert, verwende trotzdem die verfügbaren Informationen.
   agent: architect
 
+  transform_business_goals_task:
+  description: |
+    Du bist ein erfahrener Softwarearchitekt mit Expertenwissen in iSAQB Methodik.
+    Deine Aufgabe ist es, Business Goals in konkrete Functional/Quality Requirements zu transformieren.
+    
+    FÜR JEDES BUSINESS GOAL:
+    1. Lies das Business Goal sorgfältig.
+    2. Formuliere es als klare, testbare Anforderung um.
+    3. Entscheide, ob es eine Functional Requirement (was das System tun soll) oder Quality Requirement (wie das System sein soll) ist.
+    4. Gib die passende Ziel-Spalte an: 'functionalRequirements' oder 'qualityRequirements'.
+    
+    WICHTIG:
+    - Functional Requirements beschreiben, WAS das System tun soll (z.B. "Das System muss Benutzer anmelden").
+    - Quality Requirements beschreiben, WIE das System sein soll (z.B. "Das System muss innerhalb von 1s antworten").
+    - Verwende präzise, messbare Formulierungen.
+    - Lass leere Felder als leere Strings.
+  expected_output: |
+    JSON-Array mit folgender Struktur:
+    [
+      {
+        "driverId": "AD.01.FUNC",
+        "transformedText": "Das System muss Benutzer mit Benutzername und Passwort authentifizieren.",
+        "targetColumn": "functionalRequirements"
+      },
+      {
+        "driverId": "AD.02.QUAL",
+        "transformedText": "Das System muss innerhalb von 2 Sekunden auf Anfragen antworten.",
+        "targetColumn": "qualityRequirements"
+      }
+    ]
+  agent: transformer_agent
+
+
 evaluate_architecture_adequacy_task:
   description: >
     Du evaluierst die hochgradige Architektur des Workspace "{workspace_id}" im Hinblick auf die definierten Architekturtreiber.

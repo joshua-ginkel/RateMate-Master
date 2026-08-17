@@ -1,8 +1,7 @@
-from fastapi import APIRouter, HTTPException
+""" from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 
 from models.dic_model import DICSimulationRequest, DICSimulationResponse
-from models.driver_model import ArchitectureDriverSchema
 from services.dic.dic_service import DICService
 
 router = APIRouter(
@@ -74,4 +73,4 @@ async def update_drivers(request: ArchitectureDriversUpdateRequest):
     except FileNotFoundError as ex:
         raise HTTPException(status_code=404, detail=str(ex))
     except Exception as ex:
-        raise HTTPException(status_code=500, detail=str(ex))
+        raise HTTPException(status_code=500, detail=str(ex)) """

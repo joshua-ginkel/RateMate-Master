@@ -15,6 +15,8 @@ export interface ArchitectureDriver {
   stimulusQuantification: string;
   response: string;
   responseQuantification: string;
+  qualityGoal?: string;
+  scenario?: string;
 }
 
 interface Props {

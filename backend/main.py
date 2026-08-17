@@ -12,9 +12,9 @@ from api.repository import (
     router as repository_router
 )
 
-from api.dic import (
+""" from api.dic import (
     router as dic_router
-)
+) """
 
 from api.workspace import (
     router as workspace_router
@@ -49,7 +49,7 @@ app.add_middleware(
 
 # 4. Alle Router einbinden
 app.include_router(repository_router)
-app.include_router(dic_router)
+""" app.include_router(dic_router) """
 app.include_router(workspace_router)
 app.include_router(reports_router)
 app.include_router(progress_router)

@@ -160,6 +160,10 @@ class AppCrewManager:
         return Task(config=self.tasks_config["transform_task"]) # type: ignore
 
     @task
+    def transform_business_goals_task(self) -> Task:
+        return Task(config=self.tasks_config["transform_business_goals_task"]) # type: ignore
+
+    @task
     def judge_task(self) -> Task:
         return Task(config=self.tasks_config["judge_task"], output_pydantic=ArchitectureDriverListSchema) # type: ignore
 

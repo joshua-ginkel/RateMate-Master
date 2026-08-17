@@ -2,7 +2,6 @@ import os
 import json
 from pathlib import Path
 from typing import Optional, Tuple, List
-from models.driver_model import ArchitectureDriverSchema
 from services.rag_service import rag_service
 from services.progress_service import progress_service
 
@@ -93,14 +92,12 @@ class SACFileHandler:
         with open(drivers_json_path, "r", encoding="utf-8") as f:
             data = json.load(f)
 
-        def normalize_driver(driver: dict):
-            return ArchitectureDriverSchema.model_validate(driver).model_dump()
-        
+        # Return raw JSON without validation
         if isinstance(data, dict) and "drivers" in data:
-            return [normalize_driver(driver) for driver in data["drivers"]]
+            return data["drivers"]
             
         if isinstance(data, list):
-            return [normalize_driver(driver) for driver in data]
+            return data
 
         return []
 

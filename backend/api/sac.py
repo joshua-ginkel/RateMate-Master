@@ -147,3 +147,20 @@ async def chat(workspace_id: str, request: ChatRequest):
 class IdentifyArchitectureDecisionsResponse(BaseModel):
     decisions: List[Dict[str, Any]]
     total_decisions: int
+
+
+class BusinessGoalsTransformRequest(BaseModel):
+    drivers: List[Dict[str, Any]]
+
+
+@router.post("/transform-business-goals/{workspace_id}")
+async def transform_business_goals(workspace_id: str, request: BusinessGoalsTransformRequest = Body(...)):
+    """Transformiert Business Goals in Functional/Quality Requirements."""
+    try:
+        results = await sac_service.transform_business_goals(workspace_id, request.drivers)
+        return results
+    except Exception as e:
+        print("\n" + "="*50 + " CRITICAL BACKEND ERROR " + "="*50)
+        traceback.print_exc()
+        print("="*124 + "\n")
+        raise HTTPException(status_code=500, detail=f"Fehler bei der Business Goals Transformation: {str(e)}")

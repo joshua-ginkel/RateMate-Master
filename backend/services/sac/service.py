@@ -37,5 +37,9 @@ class SACService:
     async def identify_architecture_decisions(self, workspace_id: str) -> Dict[str, Any]:
         return await self._evaluator.identify_architecture_decisions(workspace_id)
 
+    async def transform_business_goals(self, workspace_id: str, drivers: List[Dict[str, Any]]) -> Dict[str, Any]:
+        """Transformiert Business Goals in Functional/Quality Requirements."""
+        return await self._evaluator.transform_business_goals(workspace_id, drivers)
+
 # Singleton-Instanz für die Applikation bereitstellen
 sac_service = SACService()
