@@ -8,29 +8,18 @@ load_dotenv()
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from api.repository import (
-    router as repository_router
-)
-
-""" from api.dic import (
+from api.dic import (
     router as dic_router
-) """
-
-from api.workspace import (
-    router as workspace_router
-)
-
-from api.reports import (
-    router as reports_router
 )
 
 from api.progress_stream import (
     router as progress_router
 )
 
-from api.sac import (
-    router as sac_router
+from api.workspace import (
+    router as workspace_router
 )
+
 
 # 1. Phoenix initialisieren
 configure_phoenix()
@@ -48,12 +37,9 @@ app.add_middleware(
 )
 
 # 4. Alle Router einbinden
-app.include_router(repository_router)
-""" app.include_router(dic_router) """
-app.include_router(workspace_router)
-app.include_router(reports_router)
+app.include_router(dic_router)
 app.include_router(progress_router)
-app.include_router(sac_router)
+app.include_router(workspace_router)
 
 @app.get("/")
 async def root():

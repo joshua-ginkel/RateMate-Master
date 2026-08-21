@@ -1,8 +1,6 @@
 import { useMemo, useState } from "react";
 import type { DragEvent } from "react";
 import {
-  evaluateDriverSolutions,
-  evaluateWorkspace,
   getWorkspaceDrivers,
   updateArchitectureDrivers,
   uploadWorkspaceFiles,
@@ -13,22 +11,13 @@ import {
   DriverMatrix,
   FindingsPanel,
   IntegrityRatingPanel,
-  JudgePanel,
   SectionCard,
   UploadTile,
 } from "./features/driver-integrity/components";
 import { styles } from "./features/driver-integrity/styles";
-import type { AgentId, DriverArea, DriverCard, DriverColumn, Finding, IntegrityRating, JudgeInsight, JudgePatch } from "./features/driver-integrity/types";
-import { backendToCard, cardToBackend, suggestIntegrityRating } from "./features/driver-integrity/utils";
-import {
-  applyJudgePatches,
-  askStructuredFindings,
-  askTransformerForBusinessGoals,
-  askTransformerForQualityTemplates,
-  suggestJudgePatches,
-  synthesizeJudgeInsights,
-  transformBusinessGoalsToRequirements,
-} from "./features/driver-integrity/agentApi";
+import type { AgentId, DriverCard, DriverColumn, Finding, IntegrityRating } from "./features/driver-integrity/types";
+import { backendToCard, cardToBackend } from "./features/driver-integrity/utils";
+import { askTransformerForQualityTemplates, transformBusinessGoalsToRequirements } from "./features/driver-integrity/agentApi";
 
 function App() {
   const [workspaceId, setWorkspaceId] = useState<string>("");
@@ -40,8 +29,8 @@ function App() {
 
   const [selectedAgents, setSelectedAgents] = useState<AgentId[]>([]);
   const [findings, setFindings] = useState<Finding[]>([]);
-  const [judgeInsights, setJudgeInsights] = useState<JudgeInsight[]>([]);
-  const [judgePatches, setJudgePatches] = useState<JudgePatch[]>([]);
+/*   const [judgeInsights, setJudgeInsights] = useState<JudgeInsight[]>([]);
+  const [judgePatches, setJudgePatches] = useState<JudgePatch[]>([]); */
   const [hasJudgeRun, setHasJudgeRun] = useState(false);
   const [integrityRating, setIntegrityRating] = useState<IntegrityRating>("N/A");
 
@@ -66,12 +55,18 @@ function App() {
 
   const persistCards = async (nextCards: DriverCard[]) => {
     if (!workspaceId) return;
+
     try {
-      await updateArchitectureDrivers(workspaceId, nextCards.map(cardToBackend));
+      await updateArchitectureDrivers(
+        workspaceId,
+        nextCards.map(cardToBackend)
+      );
     } catch (error) {
       console.warn("Failed to persist cards:", error);
-      setStatus("Warnung: Driver konnten nicht gespeichert werden (Backend nicht erreichbar).");
-      // Nicht blockieren, wenn Persistenz fehlschlägt
+
+      setStatus(
+        `Warnung: Driver konnten nicht gespeichert werden: ${String(error)}`
+      );
     }
   };
 
@@ -80,8 +75,8 @@ function App() {
 
   const resetReviewState = () => {
     setFindings([]);
-    setJudgeInsights([]);
-    setJudgePatches([]);
+/*     setJudgeInsights([]);
+    setJudgePatches([]); */
     setHasJudgeRun(false);
     setIntegrityRating("N/A");
   };
@@ -97,28 +92,37 @@ function App() {
   const onDrop = (event: DragEvent<HTMLDivElement>, toColumn: DriverColumn) => {
     event.preventDefault();
     if (!draggingCardId) return;
-    
+
     // Card aus dem einzigen State finden
     const card = cards.find((c) => c.id === draggingCardId);
     if (!card) return;
-    
+
     // Wenn die Card bereits in der Ziel-Spalte ist, nichts tun
     if (card.column === toColumn) {
       setDraggingCardId(null);
       return;
     }
-    
+
     // Card aktualisieren
     const updatedCard = { ...card, column: toColumn };
-    
+
     // Card im State aktualisieren
     const updatedCards = cards.map((c) =>
       c.id === draggingCardId ? updatedCard : c
     );
     setCards(updatedCards);
     persistCards(updatedCards);
-    
+
     setDraggingCardId(null);
+  };
+
+  const onQualityAttributeUpdate = (driverId: string, updatedTemplate: any) => {
+    setCards((prevCards) =>
+      prevCards.map((card) =>
+        card.id === driverId ? { ...card, template: updatedTemplate } : card
+      )
+    );
+    persistCards(cards.map((c) => (c.id === driverId ? { ...c, template: updatedTemplate } : c)));
   };
 
 
@@ -176,22 +180,22 @@ function App() {
     }
   };
 
-  const runBusinessGoalTransform = async () => {
+  const runBusinessGoalRewrite = async () => {
     if (cardsInMatrix.length === 0) {
       setStatus("Keine Driver vorhanden.");
       return;
     }
 
     setBusy(true);
-    setStatus("Transformer Agent schreibt Business Goals um...");
+    setStatus("KI transformiert Business Goals zu Functional/Quality Requirements...");
 
     try {
-      const next = await askTransformerForBusinessGoals(cardsInMatrix);
+      const next = await transformBusinessGoalsToRequirements(workspaceId, cards);
       setCards(next);
       await persistCards(next);
-      setStatus("Business Goals wurden in Requirements transformiert.");
+      setStatus("Business Goals wurden zu Functional/Quality Requirements transformiert.");
     } catch (error) {
-      setStatus(`Transformer fehlgeschlagen: ${String(error)}`);
+      setStatus(`Business Goals Transformation fehlgeschlagen: ${String(error)}`);
     } finally {
       setBusy(false);
     }
@@ -218,34 +222,13 @@ function App() {
     }
   };
 
-  const runBusinessGoalsToRequirementsTransform = async () => {
-    if (cardsInMatrix.length === 0) {
-      setStatus("Keine Driver vorhanden.");
-      return;
-    }
-
-    setBusy(true);
-    setStatus("Transformer Agent transformiert Business Goals zu Functional/Quality Requirements...");
-
-    try {
-      const next = await transformBusinessGoalsToRequirements(workspaceId, cardsInMatrix);
-      setCards(next);
-      await persistCards(next);
-      setStatus("Business Goals wurden zu Functional/Quality Requirements transformiert.");
-    } catch (error) {
-      setStatus(`Business Goals Transformation fehlgeschlagen: ${String(error)}`);
-    } finally {
-      setBusy(false);
-    }
-  };
-
   const toggleAgent = (agentId: AgentId) => {
     setSelectedAgents((previous) =>
       previous.includes(agentId) ? previous.filter((id) => id !== agentId) : [...previous, agentId]
     );
   };
 
-  const runAgentReview = async () => {
+  /* const runAgentReview = async () => {
     if (cardsInMatrix.length === 0) {
       setStatus("Keine Driver vorhanden.");
       return;
@@ -288,9 +271,9 @@ function App() {
     } finally {
       setBusy(false);
     }
-  };
+  }; */
 
-  const runJudge = async () => {
+  /* const runJudge = async () => {
     if (cardsInMatrix.length === 0) {
       setStatus("Keine Driver vorhanden.");
       return;
@@ -334,7 +317,7 @@ function App() {
     } finally {
       setBusy(false);
     }
-  };
+  }; */
 
   return (
     <div style={styles.appShell}>
@@ -439,6 +422,8 @@ function App() {
           draggingCardId={draggingCardId}
           onDragStart={onDragStart}
           onDragEnd={onDragEnd}
+          onQualityAttributeUpdate={onQualityAttributeUpdate}
+          disabled={busy}
         />
         <DriverMatrix
           cards={cardsInMatrix}
@@ -446,16 +431,15 @@ function App() {
           onDragStart={onDragStart}
           onDragEnd={onDragEnd}
           onDrop={onDrop}
+          onQualityAttributeUpdate={onQualityAttributeUpdate}
+          disabled={busy}
         />
       </SectionCard>
 
       <SectionCard title="Transformer Aktionen">
         <div style={styles.actionRow}>
-          <button type="button" style={styles.primaryButton} onClick={runBusinessGoalsToRequirementsTransform} disabled={busy || cardsInMatrix.length === 0}>
-            Transform Business Goals to Functional/Quality Requirements
-          </button>
-          <button type="button" style={styles.primaryButton} onClick={runBusinessGoalTransform} disabled={busy || cardsInMatrix.length === 0}>
-            Business Goals zu Functional/Quality Requirements
+          <button type="button" style={styles.primaryButton} onClick={runBusinessGoalRewrite} disabled={busy || cardsInMatrix.length === 0}>
+            KI: Business Goals zu Requirements
           </button>
           <button type="button" style={styles.primaryButton} onClick={runQualityTemplateTransform} disabled={busy || cardsInMatrix.length === 0}>
             Quality Requirements ins Driver Template
@@ -463,7 +447,7 @@ function App() {
         </div>
       </SectionCard>
 
-      <SectionCard title="Agenten Auswahl und Review">
+      {/* <SectionCard title="Agenten Auswahl und Review">
         <AgentSelection selectedAgents={selectedAgents} onToggle={toggleAgent} />
         <button
           type="button"
@@ -473,18 +457,18 @@ function App() {
         >
           Ausgewaehlte Agenten pruefen Driver
         </button>
-      </SectionCard>
+      </SectionCard> */}
 
-      <SectionCard title="Findings je Agent und Driver">
+      {/* <SectionCard title="Findings je Agent und Driver">
         <FindingsPanel findings={findings} />
-      </SectionCard>
+      </SectionCard> */}
 
-      <SectionCard title="Judge Agent">
+{/*       <SectionCard title="Judge Agent">
         <button type="button" style={styles.judgeButton} onClick={runJudge} disabled={busy || findings.length === 0}>
           Judge-Agent ausloesen
         </button>
         <JudgePanel insights={judgeInsights} patches={judgePatches} />
-      </SectionCard>
+      </SectionCard> */}
 
       <SectionCard title="Driver Integrity Ampel">
         <IntegrityRatingPanel

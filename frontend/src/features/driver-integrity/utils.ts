@@ -8,24 +8,31 @@ export function normalizeText(value: string): string {
 
 /**
  * Formats driver JSON data as HTML with labeled fields
- * Example output:
- * <div class="driver-json-display">
- *   <div><strong>driverId:</strong> R-1</div>
- *   <div><strong>driverName:</strong> R-1 - Missing Image Files</div>
- *   ...
- * </div>
+ * Displays all available fields dynamically
+ * Uses Architecture Driver Template format
  */
 export function formatDriverJson(driver: any): string {
-  const fields = [
-    { label: "driverId", value: driver.driverId },
-    { label: "driverName", value: driver.driverName },
-    { label: "priority", value: driver.priority },
-    { label: "qualityGoal", value: driver.qualityGoal },
-    { label: "scenario", value: driver.scenario },
-  ];
+  // Quality Attributes-Felder, die nicht im driverJsonDisplay angezeigt werden sollen
+  const qualityAttributeFields = ["qualityAttribute", "stimulus", "response", "metric", "threshold", "rationale"];
+  
+  // Dynamisch alle Felder aus dem Driver-Objekt sammeln
+  const fields = Object.entries(driver)
+    .filter(([key]) => !key.startsWith("_")) // Filtere interne Felder
+    .filter(([key]) => !qualityAttributeFields.includes(key.toLowerCase())) // Filtere Quality Attributes-Felder
+    .map(([key, value]) => ({
+      label: key.replace(/([A-Z])/g, " $1").replace(/^./, s => s.toUpperCase()), // Konvertiere camelCase zu Title Case
+      value
+    }))
+    .sort((a, b) => {
+      // Driver ID und Name immer zuerst
+      if (a.label === "Driver Id") return -1;
+      if (b.label === "Driver Id") return 1;
+      if (a.label === "Driver Name") return -1;
+      if (b.label === "Driver Name") return 1;
+      return a.label.localeCompare(b.label);
+    });
   
   const html = fields
-    .filter(f => f.value)
     .map(f => `<div><strong>${f.label}:</strong> ${normalizeText(String(f.value))}</div>`)
     .join("");
   
@@ -82,13 +89,19 @@ export function backendToCard(driver: any, defaultColumn: DriverColumn = "list")
   };
 }
 
-export function cardToBackend(card: DriverCard): any {
-  // Preserve all rawDriver fields including qualityGoal, scenario, etc.
-  return {
-    ...card.rawDriver,
-    driverId: card.id,
-    driverName: card.title,
-  };
+export function cardToBackend(card: DriverCard): ArchitectureDriver {
+  // Start with all raw driver data
+  const backendDriver: any = { ...card.rawDriver };
+  
+  // Ensure required fields are present
+  backendDriver.driverId = card.id;
+  backendDriver.driverName = card.title;
+  
+  // Set default values for optional fields if not present
+  if (!backendDriver.status) backendDriver.status = "Draft";
+  if (!backendDriver.priority) backendDriver.priority = "Medium";
+  
+  return backendDriver;
 }
 
 export function extractJsonBlock(text: string): unknown {

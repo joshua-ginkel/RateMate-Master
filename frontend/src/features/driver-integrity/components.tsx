@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import { type CSSProperties, type DragEvent, type ReactNode } from "react";
 import { AGENT_PROFILES, COLUMNS } from "./constants";
 import { styles } from "./styles";
@@ -12,6 +12,7 @@ import type {
   JudgePatch,
   Severity,
 } from "./types";
+import QualityAttributeCard from "./QualityAttributeCard";
 
 export interface SectionCardProps {
   title: string;
@@ -47,6 +48,8 @@ export interface DriverMatrixProps {
   onDragStart: (event: DragEvent<HTMLElement>, cardId: string) => void;
   onDragEnd: () => void;
   onDrop: (event: DragEvent<HTMLDivElement>, toColumn: DriverColumn) => void;
+  onQualityAttributeUpdate?: (driverId: string, updatedTemplate: any) => void;
+  disabled?: boolean;
 }
 
 export interface DriverListProps {
@@ -54,9 +57,22 @@ export interface DriverListProps {
   draggingCardId: string | null;
   onDragStart: (event: DragEvent<HTMLElement>, cardId: string) => void;
   onDragEnd: () => void;
+  onQualityAttributeUpdate?: (driverId: string, updatedTemplate: any) => void;
+  disabled?: boolean;
 }
 
-export function DriverList({ cards, draggingCardId, onDragStart, onDragEnd }: DriverListProps) {
+export function DriverList({ cards, draggingCardId, onDragStart, onDragEnd, onQualityAttributeUpdate, disabled = false }: DriverListProps) {
+  const [selectedCardId, setSelectedCardId] = useState<string | null>(null);
+
+  const handleCardSelect = (cardId: string) => {
+    setSelectedCardId(cardId === selectedCardId ? null : cardId);
+  };
+
+  const handleQualityAttributeUpdate = (driverId: string, updatedTemplate: any) => {
+    if (onQualityAttributeUpdate) {
+      onQualityAttributeUpdate(driverId, updatedTemplate);
+    }
+  };
   return (
     <div style={styles.driverList}>
       {cards.length === 0 ? (
@@ -66,19 +82,31 @@ export function DriverList({ cards, draggingCardId, onDragStart, onDragEnd }: Dr
           <article
             key={card.id}
             style={{
-              ...styles.driverCard,
+              ...(card.source === "transformed" ? styles.driverCardTransformed : styles.driverCard),
               opacity: draggingCardId === card.id ? 0.45 : 1,
             }}
             draggable
             onDragStart={(event) => onDragStart(event, card.id)}
             onDragEnd={onDragEnd}
           >
-            <strong style={styles.driverTitle}>{card.title}</strong>
-            <div
-              style={styles.driverJsonDisplay}
-              dangerouslySetInnerHTML={{ __html: card.description }}
-            />
-            <span style={styles.driverMeta}>{card.source === "transformed" ? "transformed" : "uploaded"}</span>
+            {card.column === "qualityRequirements" ? (
+              <QualityAttributeCard
+                template={card.template}
+                isSelected={selectedCardId === card.id}
+                onSelect={handleCardSelect}
+                onUpdate={(updatedTemplate) => handleQualityAttributeUpdate(card.id, updatedTemplate)}
+                disabled={disabled}
+                description={card.description}
+              />
+            ) : (
+              <>
+                <div
+                  style={styles.driverJsonDisplay}
+                  dangerouslySetInnerHTML={{ __html: card.description }}
+                />
+                <span style={styles.driverMeta}>{card.source === "transformed" ? "transformed" : "uploaded"}</span>
+              </>
+            )}
           </article>
         ))
       )}
@@ -86,13 +114,25 @@ export function DriverList({ cards, draggingCardId, onDragStart, onDragEnd }: Dr
   );
 }
 
-export function DriverMatrix({ cards, draggingCardId, onDragStart, onDragEnd, onDrop }: DriverMatrixProps) {
+export function DriverMatrix({ cards, draggingCardId, onDragStart, onDragEnd, onDrop, onQualityAttributeUpdate, disabled = false }: DriverMatrixProps) {
+  const [selectedCardId, setSelectedCardId] = useState<string | null>(null);
+
   const grouped = useMemo(() => {
     return COLUMNS.reduce((acc, column) => {
       acc[column.key] = cards.filter((card) => card.column === column.key);
       return acc;
     }, {} as Record<DriverColumn, DriverCard[]>);
   }, [cards]);
+
+  const handleCardSelect = (cardId: string) => {
+    setSelectedCardId(cardId === selectedCardId ? null : cardId);
+  };
+
+  const handleQualityAttributeUpdate = (driverId: string, updatedTemplate: any) => {
+    if (onQualityAttributeUpdate) {
+      onQualityAttributeUpdate(driverId, updatedTemplate);
+    }
+  };
 
   return (
     <div style={styles.matrixGrid}>
@@ -111,29 +151,38 @@ export function DriverMatrix({ cards, draggingCardId, onDragStart, onDragEnd, on
               <article
                 key={card.id}
                 style={{
-                  ...styles.driverCard,
+                  ...(card.source === "transformed" ? styles.driverCardTransformed : styles.driverCard),
                   opacity: draggingCardId === card.id ? 0.45 : 1,
                 }}
                 draggable
                 onDragStart={(event) => onDragStart(event, card.id)}
                 onDragEnd={onDragEnd}
               >
-                <strong style={styles.driverTitle}>{card.title}</strong>
-                <div
-                  style={styles.driverJsonDisplay}
-                  dangerouslySetInnerHTML={{ __html: card.description }}
-                />
-                <span style={styles.driverMeta}>{card.source === "transformed" ? "transformed" : "uploaded"}</span>
-
-                {card.column === "qualityRequirements" && (
-                  <div style={styles.templateBox}>
-                    <TemplateRow label="Quality Attribute" value={card.template.qualityAttribute} />
-                    <TemplateRow label="Stimulus" value={card.template.stimulus} />
-                    <TemplateRow label="Response" value={card.template.response} />
-                    <TemplateRow label="Metric" value={card.template.metric} />
-                    <TemplateRow label="Threshold" value={card.template.threshold} />
-                    <TemplateRow label="Rationale" value={card.template.rationale} />
-                  </div>
+                {card.column === "qualityRequirements" ? (
+                  <QualityAttributeCard
+                    template={card.template}
+                    isSelected={selectedCardId === card.id}
+                    onSelect={handleCardSelect}
+                    onUpdate={(updatedTemplate) => handleQualityAttributeUpdate(card.id, updatedTemplate)}
+                    disabled={disabled}
+                    description={card.description}
+                  />
+                ) : (
+                  <>
+                    <div
+                      style={styles.driverJsonDisplay}
+                      dangerouslySetInnerHTML={{ __html: card.description }}
+                    />
+                    <span style={styles.driverMeta}>{card.source === "transformed" ? "transformed" : "uploaded"}</span>
+                    <div style={styles.templateBox}>
+                      <TemplateRow label="Quality Attribute" value={card.template.qualityAttribute} />
+                      <TemplateRow label="Stimulus" value={card.template.stimulus} />
+                      <TemplateRow label="Response" value={card.template.response} />
+                      <TemplateRow label="Metric" value={card.template.metric} />
+                      <TemplateRow label="Threshold" value={card.template.threshold} />
+                      <TemplateRow label="Rationale" value={card.template.rationale} />
+                    </div>
+                  </>
                 )}
               </article>
             ))
@@ -144,7 +193,7 @@ export function DriverMatrix({ cards, draggingCardId, onDragStart, onDragEnd, on
   );
 }
 
-function TemplateRow({ label, value }: { label: string; value: string }) {
+function TemplateRow({ label, value }: { label: string; value?: string }) {
   if (!value) return null;
   
   return (

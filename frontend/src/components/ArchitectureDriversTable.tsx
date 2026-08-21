@@ -1,22 +1,10 @@
 import { useState } from "react";
+import { DriverColumn } from "../features/driver-integrity/types";
 
 export interface ArchitectureDriver {
-  driverName: string;
   driverId: string;
-  status: string;
-  supporter: string;
-  sponsor: string;
-  author: string;
-  inspector: string;
-  priority: string;
-  environment: string;
-  environmentQuantification: string;
-  stimulus: string;
-  stimulusQuantification: string;
-  response: string;
-  responseQuantification: string;
-  qualityGoal?: string;
-  scenario?: string;
+  driverName: string;
+  [key: string]: any;
 }
 
 interface Props {
@@ -94,12 +82,12 @@ export default function ArchitectureDriversTable({ drivers, onDriversChange }: P
   const renderEditableField = (
     driver: ArchitectureDriver,
     index: number,
-    field: keyof ArchitectureDriver,
+    field: keyof ArchitectureDriver | string,
     type: "input" | "textarea" | "select" = "input",
     placeholder = ""
   ) => {
     const isEditing = editingCell?.driverId === driver.driverId && editingCell?.field === field;
-    const currentValue = driver[field] || "";
+    const currentValue = driver[field as keyof ArchitectureDriver] || "";
 
     if (isEditing) {
       if (type === "select") {
@@ -173,7 +161,7 @@ export default function ArchitectureDriversTable({ drivers, onDriversChange }: P
         onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = "#f1f5f9")}
         onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = "transparent")}
       >
-        {field.endsWith("Quantification") || field === "responseQuantification" ? (
+        {(typeof field === "string" && (field.endsWith("Quantification") || field === "responseQuantification")) ? (
           renderQuantificationList(currentValue)
         ) : type === "textarea" ? (
           <div style={descriptionTextStyle}>
@@ -237,7 +225,7 @@ export default function ArchitectureDriversTable({ drivers, onDriversChange }: P
                 compact
               />
               <CombinedTemplateRow 
-                leftLabel="Driver ID"
+                leftLabel="Driver XD"
                 leftValue={renderEditableField(driver, index, "driverId", "input")}
                 rightLabel="Sponsor"
                 rightValue={renderEditableField(driver, index, "sponsor", "input", "Optional")}

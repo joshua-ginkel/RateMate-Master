@@ -86,7 +86,7 @@ export async function simulateDIC(
   return response.json();
 }
 
-export async function getReport(
+/* export async function getReport(
   workspaceId: string
 ) {
   const response = await fetch(
@@ -94,7 +94,7 @@ export async function getReport(
   );
 
   return response.json();
-}
+} */
 
 // Ergänzung in api.ts
 
@@ -151,7 +151,7 @@ export interface DriverSolution {
   adequacyNotes: string;
 }
 
-export async function evaluateDriverSolutions(workspaceId: string, stakeholders?: Array<{id: string, mode: string}>, driverIndex: number = 0, feedback?: string): Promise<{ driver_solutions: DriverSolution[], completed: boolean, current_driver_index: number, total_drivers: number }> {
+/* xport async function evaluateDriverSolutions(workspaceId: string, stakeholders?: Array<{id: string, mode: string}>, driverIndex: number = 0, feedback?: string): Promise<{ driver_solutions: DriverSolution[], completed: boolean, current_driver_index: number, total_drivers: number }> {
   const response = await fetch(`${API_BASE}/api/workspace/evaluate-driver-solutions/${workspaceId}`, {
     method: "POST",
     headers: {
@@ -170,7 +170,7 @@ export async function evaluateDriverSolutions(workspaceId: string, stakeholders?
   }
 
   return response.json();
-}
+} */
 
 /**
  * Liefert die EventSource für den Progress-Stream.
@@ -260,7 +260,7 @@ export async function getRepositoryRagOverview(workspaceId: string) {
   return response.json();
 }
 
-export async function generateDrivers(
+/* export async function generateDrivers(
   workspaceId: string,
   manualConcerns: { stakeholder: string; statement: string }[],
   simulatedConcerns: { stakeholder: string; concerns: any[] }[]
@@ -317,31 +317,55 @@ export async function generateDrivers(
   });
   
   return cleanDrivers;
-}
+} */
 
 export async function updateArchitectureDrivers(
   workspaceId: string,
   drivers: ArchitectureDriver[]
 ) {
+  const payload = {
+    workspace_id: workspaceId,
+    drivers,
+  };
+
+  console.log(
+    "[DIC] PUT /drivers payload:",
+    JSON.stringify(payload, null, 2)
+  );
+
   const response = await fetch(`${API_BASE}/api/dic/drivers`, {
     method: "PUT",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      workspace_id: workspaceId,
-      drivers
-    })
+    headers: {
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify(payload),
   });
 
   if (!response.ok) {
-    const errorData = await response.json().catch(() => ({ detail: "Unbekannter Serverfehler" }));
-    throw new Error(errorData.detail || "Fehler beim Speichern der Treiber.");
+    const errorData = await response
+      .json()
+      .catch(() => ({
+        detail: "Unbekannter Serverfehler",
+      }));
+
+    console.error(
+      "[DIC] PUT /drivers failed:",
+      response.status,
+      JSON.stringify(errorData, null, 2)
+    );
+
+    throw new Error(
+      typeof errorData.detail === "string"
+        ? errorData.detail
+        : JSON.stringify(errorData.detail)
+    );
   }
 
   const data = await response.json();
   return data.drivers || [];
 }
 
-// SAC - URL-basiertes Crawling
+/* // SAC - URL-basiertes Crawling
 export async function crawlDocumentUrl(workspaceId: string, url: string) {
   const response = await fetch(`${API_BASE}/api/workspace/fetch-multi-page/${workspaceId}?url=${encodeURIComponent(url)}`);
   
@@ -351,8 +375,8 @@ export async function crawlDocumentUrl(workspaceId: string, url: string) {
   }
   
   return response.json();
-}
-
+} */
+/* 
 // Chat-Endpunkt
 export interface ChatRequest {
   question: string;
@@ -360,9 +384,9 @@ export interface ChatRequest {
 
 export interface ChatResponse {
   answer: string;
-}
+} */
 
-export async function chat(workspaceId: string, question: string): Promise<ChatResponse> {
+/* export async function chat(workspaceId: string, question: string): Promise<ChatResponse> {
   const response = await fetch(`${API_BASE}/api/workspace/chat/${workspaceId}`, {
     method: "POST",
     headers: {
@@ -377,7 +401,7 @@ export async function chat(workspaceId: string, question: string): Promise<ChatR
   }
 
   return response.json();
-}
+} */
 
 // UMAP Visualization
 export interface UMAPPoint {
@@ -434,20 +458,4 @@ export async function getIndexingStatus(workspaceId: string): Promise<IndexingSt
 export interface IdentifyArchitectureDecisionsResponse {
   decisions: ArchitectureDecision[];
   total_decisions: number;
-}
-
-export async function identifyArchitectureDecisions(workspaceId: string): Promise<IdentifyArchitectureDecisionsResponse> {
-  const response = await fetch(`${API_BASE}/api/sac/identify-architecture-decisions/${workspaceId}`, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json"
-    }
-  });
-
-  if (!response.ok) {
-    const errorData = await response.json().catch(() => ({ detail: "Unbekannter Serverfehler" }));
-    throw new Error(errorData.detail || "Fehler bei der Identifizierung von Architektur-Entscheidungen.");
-  }
-
-  return response.json();
 }

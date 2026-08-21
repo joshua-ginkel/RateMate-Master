@@ -10,7 +10,7 @@ STAKEHOLDERS = [
         "name": "Developer"
     },
     {
-        "id": "external_validator",
-        "name": "External Validator"
+        "id": "customer",
+        "name": "Customer"
     }
 ]

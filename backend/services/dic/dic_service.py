@@ -1,126 +1,164 @@
-import os
+import json
 import sys
 import traceback
-from models.dic_model import (
-    DICSimulationRequest,
-    DICSimulationResponse,
-    DICResult
-)
+from pathlib import Path
+from typing import List, Tuple
+
 from services.crew_service import CrewService
-from services.report_service import ReportService
 from services.progress_service import progress_service
 from services.dic.architecture_driver_service import ArchitectureDriverService
 
 class DICService:
     def __init__(self):
         self.crew_service = CrewService()
-        self.report_service = ReportService()
         self.driver_service = ArchitectureDriverService()
 
     async def _log(self, msg: str):
         """Hilfsmethode für das Logging via Progress-Service."""
         await progress_service.publish(msg)
 
-    async def simulate_dic(self, request: DICSimulationRequest) -> DICSimulationResponse:
-        await self._log("DIC simulation started")    
-        print(f"[DIC] Simulation started for workspace {request.workspace_id}, stakeholders={len(request.stakeholders)}")
+    async def upload_documentation_files(
+        self, 
+        workspace_id: str, 
+        file,  # UploadFile
+        drivers_file  # UploadFile
+    ) -> str:
+        """
+        Uploadet die Dokumentation und optional die Treiberdateien.
+        Gibt den Dateinamen der hochgeladenen Dokumentation zurück.
+        """
+        uploads_dir = Path("workspaces") / workspace_id / "uploads"
+        uploads_dir.mkdir(parents=True, exist_ok=True)
         
-        for i, s in enumerate(request.stakeholders):
-            print(f"[DIC]   Stakeholder {i+1}: role={s.role}, mode={s.mode}, manual_concerns={s.manual_concerns}")
+        filename = None
         
-        if not request.stakeholders:
-            await self._log("ERROR: No stakeholders provided")
-            raise ValueError("No stakeholders provided. Please provide at least one stakeholder to simulate.")
+        # Dokumentation hochladen
+        if file and file.filename:
+            file_path = uploads_dir / file.filename
+            content = await file.read()
+            with open(file_path, "wb") as f:
+                f.write(content)
+            filename = file.filename
+            await self._log(f"Dokumentation hochgeladen: {file.filename}")
+        
+        # Treiberdatei hochladen
+        if drivers_file and drivers_file.filename:
+            drivers_path = uploads_dir / drivers_file.filename
+            content = await drivers_file.read()
+            with open(drivers_path, "wb") as f:
+                f.write(content)
 
-        workspace_path = os.path.join(
-            "workspaces",
-            request.workspace_id,
-            "repository"
-        )
+            # Persistiere die hochgeladenen Treiber in einer stabilen Datei.
+            try:
+                parsed = json.loads(content.decode("utf-8"))
+                normalized_drivers = parsed.get("drivers", []) if isinstance(parsed, dict) else parsed
+                drivers_json_path = Path("workspaces") / workspace_id / "drivers.json"
+                with open(drivers_json_path, "w", encoding="utf-8") as f:
+                    json.dump({"drivers": normalized_drivers}, f, ensure_ascii=False, indent=2)
+            except Exception as ex:
+                raise ValueError(f"Treiberdatei ist kein gueltiges JSON: {ex}")
 
-        if not os.path.exists(workspace_path):
-            await self._log("ERROR: Workspace not found")
-            raise FileNotFoundError("Workspace not found")
+            await self._log(f"Treiberdatei hochgeladen: {drivers_file.filename}")
+        
+        return filename or ""
 
-        results = []
+    def get_drivers(self, workspace_id: str) -> List:
+        """Liest die hochgeladenen Treiber aus workspaces/<id>/drivers.json."""
+        drivers_path = Path("workspaces") / workspace_id / "drivers.json"
+        if not drivers_path.exists():
+            # Rueckwaertskompatibilitaet fuer bereits hochgeladene Workspaces.
+            uploads_dir = Path("workspaces") / workspace_id / "uploads"
+            for candidate in uploads_dir.glob("*.json"):
+                with open(candidate, "r", encoding="utf-8") as f:
+                    legacy_data = json.load(f)
+                legacy_drivers = legacy_data.get("drivers", []) if isinstance(legacy_data, dict) else legacy_data
+                with open(drivers_path, "w", encoding="utf-8") as f:
+                    json.dump({"drivers": legacy_drivers}, f, ensure_ascii=False, indent=2)
+                break
+
+        if not drivers_path.exists():
+            raise FileNotFoundError(f"Keine Treiberdatei gefunden fuer Workspace {workspace_id}")
+
+        with open(drivers_path, "r", encoding="utf-8") as f:
+            data = json.load(f)
+
+        if isinstance(data, dict):
+            return data.get("drivers", [])
+        if isinstance(data, list):
+            return data
+        return []
+
+    def get_document_path(self, workspace_id: str, doc_type: str = "pdf") -> Tuple[str, str]:
+        """
+        Gibt den Pfad zur hochgeladenen Dokumentation zurück.
+        Gibt ein Tuple zurück: (Pfad, Media-Type)
+        """
+        uploads_dir = Path("workspaces") / workspace_id / "uploads"
+        
+        # Suche nach PDF oder HTML Datei
+        for ext in [doc_type, "pdf", "html"]:
+            for file_path in uploads_dir.glob(f"*.{ext}"):
+                media_type = "application/pdf" if ext == "pdf" else "text/html"
+                return str(file_path), media_type
+        
+        raise FileNotFoundError(f"Keine Dokumentation gefunden für Workspace {workspace_id}")
+
+    async def transform_business_goals(self, workspace_id: str, drivers: list) -> list:
+        await self._log("Business Goals Transformation: POST-request received")
+        print(f"[DIC] Transform business goals for workspace {workspace_id} | drivers={len(drivers)}")
 
         try:
-            for stakeholder in request.stakeholders:
-                await self._log(f"DIC-Simulation: Start AI-agent for role '{stakeholder.role}'...")
-                
-                concerns = await self.crew_service.simulate_stakeholder(
-                    role=stakeholder.role,
-                    repo_path=workspace_path,
-                    workspace_id=request.workspace_id,
-                    manual_concerns=stakeholder.manual_concerns
-                )
-
-                results.append(
-                    DICResult(
-                        stakeholder=stakeholder.role,
-                        concerns=concerns
-                    )
-                )
-            
-            await self._log("DIC-Simulation: AI-agent completed successfully.")
-            print(f"[DIC] Simulation finished with {len(results)} stakeholder result set")
-
-            # Report speichern
-            self.report_service.save_report(
-                request.workspace_id,
-                [r.model_dump() for r in results]
-            )
-            
-            await self._log("DIC-Simulation: Results saved successfully in workspace.")
-
-            return DICSimulationResponse(
-                workspace_id=request.workspace_id,
-                results=results
-            )
-
-        except Exception as ex:
-            await self._log(f"ERROR: DIC-simulation failed: {str(ex)}")
-            traceback.print_exc(file=sys.stdout)
-            raise ex
-
-    async def generate_drivers(self, workspace_id: str, manual_concerns: list, simulated_concerns: list) -> list:
-        await self._log("Driver-pipeline: POST-request received")
-        print(f"[DIC] Generate drivers for workspace {workspace_id} | manual={len(manual_concerns)} simulated={len(simulated_concerns)}")
-
-        try:
-            drivers = await self.driver_service.generate_drivers_from_concerns(
+            # Führe die transform_business_goals_task aus
+            result = await self.crew_service.transform_business_goals(
                 workspace_id=workspace_id,
-                manual_concerns=manual_concerns,
-                simulated_concerns=simulated_concerns
+                drivers=drivers
             )
             
-            await self._log(f"Driver-pipeline: {len(drivers)} architecture drivers successfully sent to the frontend")
-            print(f"[DIC] Generated {len(drivers)} architecture drivers")
+            await self._log(f"Business Goals Transformation: {len(result)} transformed drivers")
+            print(f"[DIC] Transformed {len(result)} business goals")
             
-            return drivers
+            # Speichere die transformierten Driver direkt
+            self.driver_service.persist_transformed_drivers(
+                workspace_id=workspace_id,
+                drivers=result
+            )
+            await self._log("Business Goals Transformation: Transformed drivers persisted successfully")
+            
+            return result
             
         except Exception as ex:
-            await self._log(f"ERROR: Driver-generation failed: {str(ex)}")
+            await self._log(f"ERROR: Business Goals Transformation failed: {str(ex)}")
             traceback.print_exc(file=sys.stdout)
             raise ex
 
-    async def update_drivers(self, workspace_id: str, drivers: list) -> list:
-        workspace_path = os.path.join("workspaces", workspace_id)
-        if not os.path.exists(workspace_path):
-            raise FileNotFoundError("Workspace not found")
+    async def transform_quality_attributes_to_driver_template(self, workspace_id: str, quality_requirements: list) -> list:
+        await self._log("Quality Attributes to Driver Template Transformation: POST-request received")
+        print(f"[DIC] Transform quality attributes to driver template for workspace {workspace_id} | requirements={len(quality_requirements)}")
 
         try:
-            await self._log(f"Driver-pipeline: Saving {len(drivers)} edited architecture drivers")
-            
-            saved_drivers = self.driver_service.persist_drivers(
+            # Führe die transform_quality_attributes_to_driver_template_task aus
+            result = await self.crew_service.transform_quality_attributes_to_driver_template(
                 workspace_id=workspace_id,
-                drivers=[driver.model_dump() for driver in drivers]
+                quality_requirements=quality_requirements
             )
-            await self._log("Driver-pipeline: Edited architecture drivers persisted successfully")
-
-            return saved_drivers
+            
+            await self._log(f"Quality Attributes to Driver Template: {len(result)} transformed templates")
+            print(f"[DIC] Transformed {len(result)} quality attributes to driver templates")
+            
+            # Speichere die transformierten Driver direkt
+            self.driver_service.persist_transformed_drivers(
+                workspace_id=workspace_id,
+                drivers=result
+            )
+            await self._log("Quality Attributes to Driver Template: Transformed drivers persisted successfully")
+            
+            return result
             
         except Exception as ex:
-            await self._log(f"ERROR: Saving drivers failed: {str(ex)}")
+            await self._log(f"ERROR: Quality Attributes to Driver Template Transformation failed: {str(ex)}")
             traceback.print_exc(file=sys.stdout)
             raise ex
+
+
+# Instanziierung des DIC-Services
+dic_service = DICService()

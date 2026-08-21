@@ -128,6 +128,15 @@ export const styles: Record<string, CSSProperties> = {
     boxShadow: "0 5px 12px rgba(30, 58, 138, 0.08)",
     cursor: "grab",
   },
+  driverCardTransformed: {
+    border: "2px solid #2563eb",
+    borderRadius: 10,
+    padding: 10,
+    background: "#f0f9ff",
+    marginBottom: 8,
+    boxShadow: "0 5px 12px rgba(37, 99, 235, 0.2)",
+    cursor: "grab",
+  },
   driverTitle: {
     display: "block",
     marginBottom: 4,

@@ -1,7 +1,7 @@
-""" from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 
-from models.dic_model import DICSimulationRequest, DICSimulationResponse
+from crew import ArchitectureDriverSchema
 from services.dic.dic_service import DICService
 
 router = APIRouter(
@@ -12,16 +12,6 @@ router = APIRouter(
 # Instanziierung des neuen DIC-Services
 dic_service = DICService()
 
-class DriverGenerationRequest(BaseModel):
-    workspace_id: str
-    manual_concerns: list[dict] = Field(
-        default_factory=list, 
-        description="Vom Nutzer manuell im Frontend eingegebene Bedenken."
-    )
-    simulated_concerns: list[dict] = Field(
-        default_factory=list, 
-        description="Die im vorherigen Schritt simulierten und vom Frontend zurückgelieferten Stakeholder-Bedenken."
-    )
 
 class ArchitectureDriversUpdateRequest(BaseModel):
     workspace_id: str
@@ -30,39 +20,38 @@ class ArchitectureDriversUpdateRequest(BaseModel):
         description="Die vollständige, vom Nutzer bearbeitete Liste der Architekturtreiber."
     )
 
+class BusinessGoalsTransformRequest(BaseModel):
+    workspace_id: str
+    drivers: list[dict] = Field(
+        default_factory=list,
+        description="Die Business Goals, die transformiert werden sollen."
+    )
 
-@router.post("/simulate", response_model=DICSimulationResponse)
-async def simulate_dic(request: DICSimulationRequest):
+
+@router.post("/transform-business-goals")
+async def transform_business_goals(request: BusinessGoalsTransformRequest):
     try:
-        return await dic_service.simulate_dic(request)
-    except ValueError as ex:
-        raise HTTPException(status_code=422, detail=str(ex))
+        result = await dic_service.transform_business_goals(
+            workspace_id=request.workspace_id,
+            drivers=request.drivers
+        )
+        return {
+            "workspace_id": request.workspace_id,
+            "transformed_drivers": result
+        }
     except FileNotFoundError as ex:
         raise HTTPException(status_code=404, detail=str(ex))
     except Exception as ex:
         raise HTTPException(status_code=500, detail=str(ex))
 
 
-@router.post("/generate-drivers")
-async def generate_drivers(request: DriverGenerationRequest):
-    try:
-        drivers = await dic_service.generate_drivers(
-            workspace_id=request.workspace_id,
-            manual_concerns=request.manual_concerns,
-            simulated_concerns=request.simulated_concerns
-        )
-        return {
-            "workspace_id": request.workspace_id,
-            "drivers": drivers
-        }
-    except Exception as ex:
-        raise HTTPException(status_code=500, detail=str(ex))
-
-
 @router.put("/drivers")
 async def update_drivers(request: ArchitectureDriversUpdateRequest):
+    """
+    Speichert die vom Nutzer bearbeiteten Architekturtreiber.
+    """
     try:
-        saved_drivers = await dic_service.update_drivers(
+        saved_drivers = dic_service.driver_service.persist_transformed_drivers(
             workspace_id=request.workspace_id,
             drivers=request.drivers
         )
@@ -70,7 +59,5 @@ async def update_drivers(request: ArchitectureDriversUpdateRequest):
             "workspace_id": request.workspace_id,
             "drivers": saved_drivers
         }
-    except FileNotFoundError as ex:
-        raise HTTPException(status_code=404, detail=str(ex))
     except Exception as ex:
-        raise HTTPException(status_code=500, detail=str(ex)) """
+        raise HTTPException(status_code=500, detail=str(ex))

@@ -8,12 +8,14 @@ export const COLUMNS: Array<{ key: DriverColumn; label: string }> = [
 ];
 
 export const EMPTY_TEMPLATE: DriverTemplate = {
-  qualityAttribute: "",
-  stimulus: "",
-  response: "",
-  metric: "",
-  threshold: "",
-  rationale: "",
+  driverName: "",
+  driverId: "",
+  steps: "",
+  relatedDesignDecisions: "",
+  prosAndOpportunities: "",
+  consAndRisks: "",
+  assumptionsAndQuantifications: "",
+  tradeOffs: "",
 };
 
 export const AGENT_PROFILES: AgentProfile[] = [

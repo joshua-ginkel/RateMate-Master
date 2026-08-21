@@ -1,4 +1,4 @@
-import React from "react";
+/* import React from "react";
 import EditableField from "./EditableField";
 
 export interface DriverSolution {
@@ -122,7 +122,7 @@ export default function CollapsibleDriverSolution({
         overflow: "hidden",
       }}
     >
-      {/* Header mit Toggle-Button */}
+      {/* Header mit Toggle-Button 
       <div
         style={{
           padding: "12px 15px",
@@ -163,11 +163,11 @@ export default function CollapsibleDriverSolution({
         </span>
       </div>
 
-      {/* Inhalt: Exakt nach Template-Vorbild */}
+      {/* Inhalt: Exakt nach Template-Vorbild 
       {isExpanded && (
         <div style={{ padding: "16px", background: "#fafafa" }}>
           
-          {/* 1. Driver Name & Driver ID */}
+          {/* 1. Driver Name & Driver ID 
           <div
             style={{
               display: "grid",
@@ -190,7 +190,7 @@ export default function CollapsibleDriverSolution({
             <div style={cellValueStyle}>{solution.driverId}</div>
           </div>
 
-          {/* 2. Steps & Related Design Decisions */}
+          {/* 2. Steps & Related Design Decisions 
           <div
             style={{
               display: "grid",
@@ -234,7 +234,7 @@ export default function CollapsibleDriverSolution({
             </div>
           </div>
 
-          {/* 3. Pros & Opportunities / Cons & Risks */}
+          {/* 3. Pros & Opportunities / Cons & Risks 
           <div
             style={{
               display: "grid",
@@ -292,7 +292,7 @@ export default function CollapsibleDriverSolution({
             </div>
           </div>
 
-          {/* 4. Assumptions & Quantifications / Trade-Offs */}
+          {/* 4. Assumptions & Quantifications / Trade-Offs 
           <div
             style={{
               display: "grid",
@@ -352,7 +352,7 @@ export default function CollapsibleDriverSolution({
             </div>
           </div>
 
-          {/* 5. Relevant Code Passages (RAG-Füllung) */}
+          {/* 5. Relevant Code Passages (RAG-Füllung) 
           {solution.relevantCodePassages && solution.relevantCodePassages.length > 0 && (
             <div
               style={{
@@ -427,4 +427,4 @@ export default function CollapsibleDriverSolution({
       )}
     </div>
   );
-}
+} */

@@ -7,12 +7,32 @@ export type IntegrityRating = "N/A" | "NO" | "PARTIAL" | "LARGE" | "FULL";
 export type AgentId = "architect" | "developer" | "customer";
 
 export interface DriverTemplate {
-  qualityAttribute: string;
-  stimulus: string;
-  response: string;
-  metric: string;
-  threshold: string;
-  rationale: string;
+  driverName?: string;
+  driverId?: string;
+  steps?: string;
+  relatedDesignDecisions?: string;
+  prosAndOpportunities?: string;
+  consAndRisks?: string;
+  assumptionsAndQuantifications?: string;
+  tradeOffs?: string;
+  // Quality Attributes for Driver Template
+  qualityAttribute?: string;
+  stimulus?: string;
+  response?: string;
+  metric?: string;
+  threshold?: string;
+  rationale?: string;
+  // Additional fields for Quality Requirements
+  status?: string;
+  priority?: string;
+  supporter?: string;
+  sponsor?: string;
+  author?: string;
+  inspector?: string;
+  environment?: string;
+  environmentQuantification?: string;
+  stimulusQuantification?: string;
+  responseQuantification?: string;
 }
 
 export interface DriverCard {

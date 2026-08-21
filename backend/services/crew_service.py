@@ -3,11 +3,10 @@ from crewai import Crew, Process
 
 from crew import AppCrewManager
 from services.progress_service import progress_service
-from models.dic_model import Concern
 
 
 class CrewService:
-    async def simulate_stakeholder(
+    """ async def simulate_stakeholder(
         self,
         role: str,
         repo_path: str,
@@ -155,4 +154,167 @@ class CrewService:
                     description=raw,
                     priority="medium"
                 )
-            ]
+            ] """
+
+    async def transform_business_goals(
+        self,
+        workspace_id: str,
+        drivers: list
+    ) -> list:
+        """Transformiert Business Goals in Functional/Quality Requirements."""
+        
+        async def log(msg: str):
+            await progress_service.publish(msg)
+
+        await log("Business Goals Transformation: Crew Kite startet...")
+        print(f"[CrewService] Transform business goals for workspace {workspace_id} | drivers={len(drivers)}")
+
+        rate_mate = AppCrewManager()
+
+        # Hole den transformer_agent
+        agent = rate_mate.transformer_agent() # type: ignore
+
+        # Hole die transform_business_goals_task
+        task = rate_mate.transform_business_goals_task() # type: ignore
+        task.agent = agent
+
+        # Erstelle die Crew
+        crew = Crew(
+            agents=[agent],
+            tasks=[task],
+            process=Process.sequential,
+            verbose=True
+        )
+
+        # Inject workspace_id in rag_search tool
+        for a in crew.agents:
+            for tool in getattr(a, "tools", []):
+                if getattr(tool, "name", None) == "rag_search":
+                    tool.workspace_id = workspace_id
+
+        await log("Business Goals Transformation: Crew kickoff...")
+        result = await crew.kickoff_async(
+            inputs={
+                "workspace_id": workspace_id,
+                "drivers": json.dumps(drivers, indent=2, ensure_ascii=False)
+            }
+        )
+
+        await log("Business Goals Transformation: Ergebnisse werden verarbeitet")
+        print(f"[CrewService] Transform business goals result: {result}")
+
+        # Parse das Ergebnis
+        raw = getattr(result, "raw", str(result))
+
+        # Säubere eventuelle Markdown-Formatierungen des LLMs
+        if raw.startswith("```json"):
+            raw = raw.replace("```json", "", 1)
+        if raw.endswith("```"):
+            raw = raw.rsplit("```", 1)[0]
+        raw = raw.strip()
+
+        try:
+            data = json.loads(raw, strict=False)
+
+            if isinstance(data, list):
+                # Füge originalDriverId hinzu, um die Zuordnung zu behalten
+                # Das LLM behält nun die ursprüngliche driverId bei (ohne Suffixe wie .FUNC, .QUAL)
+                for item in data:
+                    original_id = item.get("driverId", "")
+                    # Entferne Suffixe wie .FUNC, .QUAL, .CONSTRAINT, falls vorhanden
+                    # (das LLM sollte diese nicht hinzufügen, aber zur Sicherheit)
+                    if original_id.endswith(".FUNC") or original_id.endswith(".QUAL") or original_id.endswith(".CONSTRAINT"):
+                        base_id = original_id.rsplit(".", 1)[0]
+                        item["originalDriverId"] = base_id
+                    else:
+                        # Die driverId ist bereits die ursprüngliche ID
+                        item["originalDriverId"] = original_id
+                
+                await log(f"Business Goals Transformation: {len(data)} transformierte Drivers extrahiert")
+                return data
+            else:
+                await log("Business Goals Transformation: Unerwartetes Format")
+                return []
+
+        except Exception as e:
+            print(f"❌ Komplett-Crash beim Parsing: {str(e)}")
+            await log(f"ERROR: Business Goals Transformation parsing failed: {str(e)}")
+            return []
+
+    async def transform_quality_attributes_to_driver_template(
+        self,
+        workspace_id: str,
+        quality_requirements: list
+    ) -> list:
+        """Transformiert Quality Attributes ins Driver Template."""
+        
+        async def log(msg: str):
+            await progress_service.publish(msg)
+
+        await log("Quality Attributes to Driver Template Transformation: Crew Kite startet...")
+        print("[CrewService] Transform quality attributes to driver template for workspace {workspace_id} | requirements={len(quality_requirements)}")
+
+        rate_mate = AppCrewManager()
+
+        # Hole den transformer_agent
+        agent = rate_mate.transformer_agent() # type: ignore
+
+        # Hole die transform_quality_attributes_to_driver_template_task
+        task = rate_mate.transform_quality_attributes_to_driver_template_task() # type: ignore
+        task.agent = agent
+
+        # Erstelle die Crew
+        crew = Crew(
+            agents=[agent],
+            tasks=[task],
+            process=Process.sequential,
+            verbose=True
+        )
+
+        # Inject workspace_id in rag_search tool
+        for a in crew.agents:
+            for tool in getattr(a, "tools", []):
+                if getattr(tool, "name", None) == "rag_search":
+                    tool.workspace_id = workspace_id
+
+        await log("Quality Attributes to Driver Template Transformation: Crew kickoff...")
+        result = await crew.kickoff_async(
+            inputs={
+                "workspace_id": workspace_id,
+                "quality_requirements": json.dumps(quality_requirements, indent=2, ensure_ascii=False)
+            }
+        )
+
+        await log("Quality Attributes to Driver Template Transformation: Ergebnisse werden verarbeitet")
+        print(f"[CrewService] Transform quality attributes to driver template result: {result}")
+
+        # Parse das Ergebnis
+        raw = getattr(result, "raw", str(result))
+
+        # Säubere eventuelle Markdown-Formatierungen des LLMs
+        if raw.startswith("```json"):
+            raw = raw.replace("```json", "", 1)
+        if raw.endswith("```"):
+            raw = raw.rsplit("```", 1)[0]
+        raw = raw.strip()
+
+        try:
+            data = json.loads(raw, strict=False)
+
+            if isinstance(data, list):
+                # Füge originalDriverId hinzu, um die Zuordnung zu behalten
+                for item in data:
+                    original_id = item.get("driverId", "")
+                    item["originalDriverId"] = original_id
+                
+                await log(f"Quality Attributes to Driver Template Transformation: {len(data)} transformierte Templates extrahiert")
+                return data
+            else:
+                await log("Quality Attributes to Driver Template Transformation: Unerwartetes Format")
+                return []
+
+        except Exception as e:
+            print(f"❌ Komplett-Crash beim Parsing: {str(e)}")
+            await log(f"ERROR: Quality Attributes to Driver Template Transformation parsing failed: {str(e)}")
+            return []
+        
