@@ -4,19 +4,103 @@ import { normalizeText, extractJsonBlock, parseFindingsFromRawNotes, formatDrive
 // Backend API URL
 const API_BASE_URL = "http://localhost:8000";
 
+/**
+ * Hilfsfunktion zum sicheren Extrahieren von JSON aus KI-Antworten.
+ * Entfernt automatisch Markdown Code-Fences (```json ... ```).
+ */
+function extractJsonFromAgentOutput<T>(rawOutput: unknown): T {
+  if (typeof rawOutput !== "string") {
+    return rawOutput as T;
+  }
+
+  // Entfernt Markdown-Fences wie ```json ... ``` oder ``` ... ```
+  const jsonMatch = rawOutput.match(/```(?:json)?\s*([\s\S]*?)\s*```/i);
+  const cleanString = jsonMatch ? jsonMatch[1].trim() : rawOutput.trim();
+
+  return JSON.parse(cleanString);
+}
+
+/**
+ * Hilfsfunktion zum flexiblen Extrahieren des Treiber-Arrays aus unterschiedlichen Backend-Antwortstrukturen.
+ * Unterstützt: Array direkt, { transformed_drivers: [...] }, { transformed_drivers: { drivers: [...] } }, JSON-Strings etc.
+ */
+function extractDriversArray(result: any): any[] {
+  if (!result) return [];
+
+  // 1. Wenn result selbst schon ein Array ist
+  if (Array.isArray(result)) return result;
+
+  // 2. Entpacke result / final_output, falls das Backend es verschachtelt
+  let data = result.result ?? result.final_output ?? result;
+
+  if (typeof data === "string") {
+    try {
+      data = extractJsonFromAgentOutput(data);
+    } catch {
+      // Ignorieren
+    }
+  }
+
+  if (Array.isArray(data)) return data;
+
+  // 3. Nach bekannten Treiber-Keys suchen
+  let td = data?.transformed_drivers ?? data?.drivers ?? data?.sorted_drivers;
+
+  if (typeof td === "string") {
+    try {
+      td = extractJsonFromAgentOutput(td);
+    } catch {
+      // Ignorieren
+    }
+  }
+
+  if (Array.isArray(td)) return td;
+
+  // 4. Wenn td ein Objekt ist, das selbst wiederum drivers / transformed_drivers enthält
+  if (td && typeof td === "object") {
+    let drivers = td.drivers ?? td.transformed_drivers;
+    if (typeof drivers === "string") {
+      try {
+        drivers = extractJsonFromAgentOutput(drivers);
+      } catch {
+        // Ignorieren
+      }
+    }
+    if (Array.isArray(drivers)) return drivers;
+  }
+
+  return [];
+}
+
+/**
+ * Hilfsfunktion zum Abrufen von Eigenschaftswerten unabhängig davon,
+ * ob das Backend camelCase oder snake_case verwendet.
+ */
+function getDriverProperty(item: any, ...keys: string[]): string {
+  if (!item) return "";
+  for (const key of keys) {
+    if (item[key] !== undefined && item[key] !== null) {
+      return String(item[key]);
+    }
+    // Falls das Template verschachtelt im Item liegt
+    if (item.template && item.template[key] !== undefined && item.template[key] !== null) {
+      return String(item.template[key]);
+    }
+  }
+  return "";
+}
+
 export async function askTransformerForBusinessGoals(cards: DriverCard[]) {
   const businessCards = cards.filter((card) => card.column === "businessGoals");
   if (businessCards.length === 0) return cards;
 
   try {
-    // Konvertiere DriverCards in das Format fuer das Backend
     const drivers = businessCards.map((card) => ({
       driverId: card.id,
       driverName: card.title,
       description: card.description,
     }));
 
-    // Rufe den neuen Backend-Endpunkt auf
     const response = await fetch(`${API_BASE_URL}/api/dic/transform-business-goals`, {
       method: "POST",
       headers: {
@@ -32,62 +116,53 @@ export async function askTransformerForBusinessGoals(cards: DriverCard[]) {
     const result = await response.json();
     console.log("[askTransformerForBusinessGoals] Backend response:", result);
 
-    // Verarbeite die transformierten Treiber aus dem Backend
-    const transformedDrivers = Array.isArray(result) ? result : (result as { transformed_drivers?: any[] }).transformed_drivers || [];
+    const transformedDrivers = extractDriversArray(result);
 
-    // Erstelle Update-Map fuer die transformierten Treiber
-    interface TransformedDriver {
-      driverId: string;
-      originalDriverId?: string;
-      transformedText?: string;
-      rewrittenText?: string;
-      targetColumn?: string;
-    }
+    const updateMap = new Map<string, any>();
+    transformedDrivers.forEach((item) => {
+      const key = getDriverProperty(item, "driverId");
+      if (key) {
+        updateMap.set(key.trim().toLowerCase(), item);
+      }
+    });
 
-    const updateMap = new Map(
-      (transformedDrivers as TransformedDriver[]).map((item) => {
-        // Verwende originalDriverId, wenn vorhanden, sonst driverId
-        const key = item.originalDriverId || item.driverId;
-        return [key, item];
-      })
-    );
-
-    // Wende Transformationen auf alle Karten an
     const updatedCards = cards.map((card) => {
-      const hit = updateMap.get(card.id);
+      const cardIdStr = String(card.id).trim().toLowerCase();
+      const rawDriverIdStr = String(card.rawDriver?.driverId || "").trim().toLowerCase();
+      const hit = updateMap.get(cardIdStr) || updateMap.get(rawDriverIdStr);
 
       if (!hit) {
         return card;
       }
 
+      const targetColRaw = getDriverProperty(hit, "targetColumn", "target_column", "column");
       const target: DriverColumn =
-        hit.targetColumn === "businessGoals" ||
-          hit.targetColumn === "functionalRequirements" ||
-          hit.targetColumn === "qualityRequirements"
-          ? hit.targetColumn
+        targetColRaw === "businessGoals" ||
+        targetColRaw === "functionalRequirements" ||
+        targetColRaw === "qualityRequirements"
+          ? targetColRaw
           : "functionalRequirements";
+
+      const text = getDriverProperty(hit, "transformedText", "transformed_text", "rewrittenText", "rewritten_text") || card.description;
 
       return {
         ...card,
-        description: normalizeText(
-          hit.transformedText ||
-          hit.rewrittenText ||
-          card.description
-        ),
+        description: normalizeText(text),
         source: "transformed" as const,
         column: target,
+        template: { ...card.template },
       };
     });
 
     return updatedCards;
   } catch (error) {
     console.error("[askTransformerForBusinessGoals] Error:", error);
-    // Fallback: einfache Transformation ohne Backend
     return businessCards.map((card) => ({
       ...card,
       description: `Transformed: ${card.description || card.title}`,
       source: "transformed" as const,
       column: "functionalRequirements",
+      template: { ...card.template },
     }));
   }
 }
@@ -97,14 +172,12 @@ export async function transformBusinessGoalsToRequirements(workspaceId: string, 
   if (businessCards.length === 0) return cards;
 
   try {
-    // Konvertiere DriverCards in das Format fuer das Backend
     const drivers = businessCards.map((card) => ({
       driverId: card.id,
       driverName: card.title,
       description: card.description,
     }));
 
-    // Rufe den neuen Backend-Endpunkt auf
     const response = await fetch(`${API_BASE_URL}/api/dic/transform-business-goals`, {
       method: "POST",
       headers: {
@@ -120,68 +193,110 @@ export async function transformBusinessGoalsToRequirements(workspaceId: string, 
     const result = await response.json();
     console.log("[transformBusinessGoalsToRequirements] Backend response:", result);
 
-    // Verarbeite die transformierten Treiber aus dem Backend
-    // Das Backend gibt entweder ein Array direkt oder ein Objekt mit transformed_drivers zurück
-    const transformedDrivers = Array.isArray(result) ? result : (result as { transformed_drivers?: any[] }).transformed_drivers || [];
+    const transformedDrivers = extractDriversArray(result);
 
-    // Erstelle Update-Map fuer die transformierten Treiber
-    interface TransformedDriver {
-      driverId: string;
-      originalDriverId?: string;
-      transformedText?: string;
-      rewrittenText?: string;
-      targetColumn?: string;
-    }
+    const updateMap = new Map<string, any>();
+    transformedDrivers.forEach((item) => {
+      const key = getDriverProperty(item, "driverId");
+      if (key) {
+        updateMap.set(key.trim().toLowerCase(), item);
+      }
+    });
 
-    const updateMap = new Map(
-      (transformedDrivers as TransformedDriver[]).map((item) => {
-        // Verwende originalDriverId, wenn vorhanden, sonst driverId
-        const key = item.originalDriverId || item.driverId;
-        return [key, item];
-      })
-    );
-
-    // Wende Transformationen auf alle Karten an
     const updatedCards = cards.map((card) => {
-      const hit = updateMap.get(card.id);
+      const cardIdStr = String(card.id).trim().toLowerCase();
+      const rawDriverIdStr = String(card.rawDriver?.driverId || "").trim().toLowerCase();
+      const hit = updateMap.get(cardIdStr) || updateMap.get(rawDriverIdStr);
 
       if (!hit) {
         return card;
       }
 
+      const targetColRaw = getDriverProperty(hit, "targetColumn", "target_column", "column");
       const target: DriverColumn =
-        hit.targetColumn === "businessGoals" ||
-          hit.targetColumn === "functionalRequirements" ||
-          hit.targetColumn === "qualityRequirements"
-          ? hit.targetColumn
+        targetColRaw === "businessGoals" ||
+        targetColRaw === "functionalRequirements" ||
+        targetColRaw === "qualityRequirements"
+          ? targetColRaw
           : "functionalRequirements";
+
+      const text = getDriverProperty(hit, "transformedText", "transformed_text", "rewrittenText", "rewritten_text") || card.description;
 
       return {
         ...card,
-        description: normalizeText(
-          hit.transformedText ||
-          hit.rewrittenText ||
-          card.description
-        ),
+        description: normalizeText(text),
         source: "transformed" as const,
         column: target,
+        template: { ...card.template },
       };
     });
-
-    // Die transformierten Driver werden bereits im Backend gespeichert
-    // (in dic_service.py transform_business_goals Methode)
-    // Daher hier keine weitere Speicherung notwendig.
 
     return updatedCards;
   } catch (error) {
     console.error("[transformBusinessGoalsToRequirements] Error:", error);
-    // Fallback: einfache Transformation ohne Backend
     return businessCards.map((card) => ({
       ...card,
       description: `Transformed: ${card.description || card.title}`,
       source: "transformed" as const,
       column: "functionalRequirements",
+      template: { ...card.template },
     }));
+  }
+}
+
+export async function runQualityCheck(workspaceId: string, cards: DriverCard[]): Promise<any> {
+  const qualityCards = cards.filter((card) => card.column === "qualityRequirements");
+
+  if (qualityCards.length === 0) {
+    throw new Error("Keine Architekturtreiber für den Quality Check vorhanden.");
+  }
+
+  try {
+    const qualityAttributes = qualityCards.map((card) => {
+      const template = card.template;
+      return {
+        driverId: card.id,
+        driverName: template.driverName || card.title,
+        status: template.status,
+        priority: template.priority,
+        supporter: template.supporter,
+        sponsor: template.sponsor,
+        author: template.author,
+        inspector: template.inspector,
+        environmentDescription: template.environmentDescription,
+        environmentQuantification: template.environmentQuantification,
+        stimulusDescription: template.stimulusDescription,
+        stimulusQuantification: template.stimulusQuantification,
+        responseDescription: template.responseDescription,
+        responseQuantification: template.responseQuantification
+      };
+    });
+
+    const response = await fetch(`${API_BASE_URL}/api/dic/quality-check`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ 
+        workspace_id: workspaceId, 
+        quality_attributes: qualityAttributes,
+        driver_templates: qualityCards.map(card => card.template)
+      }),
+    });
+
+    if (!response.ok) {
+      throw new Error(`Backend API error: ${response.status} ${response.statusText}`);
+    }
+
+    const result = await response.json();
+    console.log("[runQualityCheck] Backend response:", result);
+
+    // Gib das gesamte geparste Objekt zurück (oder result.report / result.result), 
+    // damit das Frontend direkt auf .findings zugreifen kann!
+    return result.result || result;
+  } catch (error) {
+    console.error("[runQualityCheck] Error:", error);
+    throw error;
   }
 }
 
@@ -190,7 +305,6 @@ export async function askTransformerForQualityTemplates(workspaceId: string, car
   if (qualityCards.length === 0) return cards;
 
   try {
-    // Konvertiere DriverCards in das Format fuer das Backend
     const qualityRequirements = qualityCards.map((card) => ({
       driverId: card.id,
       driverName: card.title,
@@ -212,62 +326,59 @@ export async function askTransformerForQualityTemplates(workspaceId: string, car
     const result = await response.json();
     console.log("[askTransformerForQualityTemplates] Backend response:", result);
 
-    // Verarbeite die transformierten Treiber aus dem Backend
-    const transformedDrivers = Array.isArray(result) ? result : (result as { transformed_drivers?: any[] }).transformed_drivers || [];
+    // Nutzen der neuen extractDriversArray Funktion
+    const transformedDrivers = extractDriversArray(result);
 
-    // Erstelle Update-Map fuer die transformierten Treiber
-    interface TransformedDriver {
-      driverId: string;
-      driverName?: string;
-      originalDriverId?: string;
-      transformedText?: string;
-      rewrittenText?: string;
-      steps?: string;
-      relatedDesignDecisions?: string;
-      prosAndOpportunities?: string;
-      consAndRisks?: string;
-      assumptionsAndQuantifications?: string;
-      tradeOffs?: string;
-      qualityAttribute?: string;
-      stimulus?: string;
-      response?: string;
-      metric?: string;
-      threshold?: string;
-      rationale?: string;
-    }
+    console.log("[askTransformerForQualityTemplates] transformedDrivers:", transformedDrivers);
+    console.log("[askTransformerForQualityTemplates] transformedDrivers type:", typeof transformedDrivers, "Is Array:", Array.isArray(transformedDrivers));
 
-    const updateMap = new Map(
-      (transformedDrivers as TransformedDriver[]).map((item) => {
-        // Verwende originalDriverId, wenn vorhanden, sonst driverId
-        const key = item.originalDriverId || item.driverId;
-        return [key, item];
-      })
-    );
+    const updateMap = new Map<string, any>();
+    transformedDrivers.forEach((item) => {
+      const key = getDriverProperty(item, "driverId");
+      if (key) {
+        updateMap.set(key.trim().toLowerCase(), item);
+      }
+    });
 
-    // Wende Transformationen auf alle Karten an
     const updatedCards = cards.map((card) => {
-      const hit = updateMap.get(card.id);
+      const cardIdStr = String(card.id).trim().toLowerCase();
+      const rawDriverIdStr = String(card.rawDriver?.driverId || "").trim().toLowerCase();
+      const hit = updateMap.get(cardIdStr) || updateMap.get(rawDriverIdStr);
 
       if (!hit) {
         return card;
       }
 
-      // Erstelle ein Driver-Objekt fuer formatDriverJson
+      const driverName = getDriverProperty(hit, "driverName") || card.title;
+      const driverId = getDriverProperty(hit, "driverId") || card.id;
+      const status = getDriverProperty(hit, "status");
+      const priority = getDriverProperty(hit, "priority");
+      const supporter = getDriverProperty(hit, "supporter");
+      const sponsor = getDriverProperty(hit, "sponsor");
+      const author = getDriverProperty(hit, "author");
+      const inspector = getDriverProperty(hit, "inspector");
+      const environmentDescription = getDriverProperty(hit, "environmentDescription");
+      const environmentQuantification = getDriverProperty(hit, "environmentQuantification");
+      const stimulusDescription = getDriverProperty(hit, "stimulusDescription");
+      const stimulusQuantification = getDriverProperty(hit, "stimulusQuantification");
+      const responseDescription = getDriverProperty(hit, "responseDescription");
+      const responseQuantification = getDriverProperty(hit, "responseQuantification");
+
       const driverObj = {
-        driverName: hit.driverName,
-        driverId: hit.driverId,
-        steps: hit.steps,
-        relatedDesignDecisions: hit.relatedDesignDecisions,
-        prosAndOpportunities: hit.prosAndOpportunities,
-        consAndRisks: hit.consAndRisks,
-        assumptionsAndQuantifications: hit.assumptionsAndQuantifications,
-        tradeOffs: hit.tradeOffs,
-        qualityAttribute: hit.qualityAttribute,
-        stimulus: hit.stimulus,
-        response: hit.response,
-        metric: hit.metric,
-        threshold: hit.threshold,
-        rationale: hit.rationale,
+        driverName,
+        driverId,
+        status,
+        priority,
+        supporter,
+        sponsor,
+        author,
+        inspector,
+        environmentDescription,
+        environmentQuantification,
+        stimulusDescription,
+        stimulusQuantification,
+        responseDescription,
+        responseQuantification
       };
 
       return {
@@ -275,167 +386,122 @@ export async function askTransformerForQualityTemplates(workspaceId: string, car
         source: "transformed" as const,
         description: formatDriverJson(driverObj),
         template: {
-          driverName: hit.driverName || "",
-          driverId: hit.driverId || "",
-          steps: hit.steps || "",
-          relatedDesignDecisions: hit.relatedDesignDecisions || "",
-          prosAndOpportunities: hit.prosAndOpportunities || "",
-          consAndRisks: hit.consAndRisks || "",
-          assumptionsAndQuantifications: hit.assumptionsAndQuantifications || "",
-          tradeOffs: hit.tradeOffs || "",
-          qualityAttribute: hit.qualityAttribute || "",
-          stimulus: hit.stimulus || "",
-          response: hit.response || "",
-          metric: hit.metric || "",
-          threshold: hit.threshold || "",
-          rationale: hit.rationale || "",
+          driverName,
+          driverId,
+          status,
+          priority,
+          supporter,
+          sponsor,
+          author,
+          inspector,
+          environmentDescription,
+          environmentQuantification,
+          stimulusDescription,
+          stimulusQuantification,
+          responseDescription,
+          responseQuantification
         },
       };
     });
 
-    // Die transformierten Driver werden bereits im Backend gespeichert
-    // (in dic_service.py transform_quality_attributes_to_driver_template Methode)
-    // Daher hier keine weitere Speicherung notwendig.
-
     return updatedCards;
   } catch (error) {
     console.error("[askTransformerForQualityTemplates] Error:", error);
-    // Fallback: einfache Transformation ohne Backend
     return qualityCards.map((card) => ({
       ...card,
       source: "transformed" as const,
-      template: {
-        qualityAttribute: "",
-        stimulus: card.description,
-        response: "",
-        metric: "",
-        threshold: "",
-        rationale: "",
-      },
+      template: { ...card.template },
     }));
   }
 }
 
-/* export async function askStructuredFindings(
-  workspaceId: string,
-  agentId: AgentId,
-  noteText: string,
-  cards: DriverCard[]
-): Promise<Finding[]> {
-  const question = [
-    "Du bist ein Analyst.",
-    "Erzeuge aus den Agenten-Notizen strukturierte Findings je Driver.",
-    "Kategorien: Abweichung, Widerspruch, Mehrdeutigkeit.",
-    "Severity: low, medium, high.",
-    "Gib NUR JSON als Array aus mit Feldern: driverId, driverTitle, type, severity, text.",
-    `AGENT: ${agentId}`,
-    `NOTES:\n${noteText}`,
-    `DRIVERS:\n${JSON.stringify(cards.map((card) => ({ driverId: card.id, driverTitle: card.title, description: card.description })))}`,
-  ].join("\n\n");
-
-  const answer = await chat(workspaceId, question);
+export async function runMatrixSort(workspaceId: string, cards: DriverCard[]): Promise<DriverCard[]> {
+  console.log("RUN MATRIX SORT");
+  if (cards.length === 0) return cards;
+  const stripHtml = (html: string) => {
+    const tempDiv = document.createElement("div");
+    tempDiv.innerHTML = html;
+    return tempDiv.textContent || tempDiv.innerText || "";
+  };
 
   try {
-    const parsed = extractJsonBlock(answer.answer);
-    if (!Array.isArray(parsed)) return parseFindingsFromRawNotes(agentId, noteText, cards);
+    const drivers = cards.map((card) => ({
+      driverId: card.id,
+      driverName: card.title,
+      description: stripHtml(card.description),
+    }));
 
-    return parsed
-      .filter((item): item is Record<string, unknown> => Boolean(item) && typeof item === "object")
-      .map((item, index) => ({
-        id: `${agentId}-${String(item.driverId || "unknown")}-${index}`,
-        driverId: String(item.driverId || cards[0]?.id || "unknown"),
-        driverTitle: String(item.driverTitle || cards[0]?.title || "Unknown Driver"),
-        agentId,
-        type: item.type === "Widerspruch" || item.type === "Mehrdeutigkeit" ? item.type : "Abweichung",
-        severity: item.severity === "high" || item.severity === "low" ? item.severity : "medium",
-        text: String(item.text || "Keine Details."),
-      }));
-  } catch {
-    return parseFindingsFromRawNotes(agentId, noteText, cards);
-  }
-} */
+    const response = await fetch(`${API_BASE_URL}/api/dic/matrix-sort`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ workspace_id: workspaceId, drivers }),
+    });
 
-/* export async function synthesizeJudgeInsights(
-  workspaceId: string,
-  findings: Finding[],
-  allSolutions: Array<{ driverName: string; adequacyNotes: string; solutionAdequacy: string }>
-): Promise<JudgeInsight[]> {
-  const insightPrompt = [
-    "Du bist judge_agent.",
-    "Identifiziere Interessensgebiete, wiederkehrende Themen, Brennpunkte, Meinungsverschiedenheiten und potenzielle Konflikte.",
-    "Gib NUR JSON als Objekt mit Keys: interessensgebiete, wiederkehrendeThemen, brennpunkte, meinungsverschiedenheiten, potenzielleKonflikte.",
-    `FINDINGS:\n${JSON.stringify(findings)}`,
-    `SOLUTIONS:\n${JSON.stringify(allSolutions)}`,
-  ].join("\n\n");
+    if (!response.ok) {
+      throw new Error(`Backend API error: ${response.status} ${response.statusText}`);
+    }
 
-  const insightAnswer = await chat(workspaceId, insightPrompt);
+    const result = await response.json();
+    console.log("[runMatrixSort] Raw backend response:", result);
 
-  try {
-    const parsed = extractJsonBlock(insightAnswer.answer) as Record<string, unknown>;
-    return [
-      { label: "Interessensgebiete", value: String(parsed.interessensgebiete || "") },
-      { label: "Wiederkehrende Themen", value: String(parsed.wiederkehrendeThemen || "") },
-      { label: "Brennpunkte", value: String(parsed.brennpunkte || "") },
-      { label: "Meinungsverschiedenheiten", value: String(parsed.meinungsverschiedenheiten || "") },
-      { label: "Potenzielle Konflikte", value: String(parsed.potenzielleKonflikte || "") },
-    ];
-  } catch {
-    return [
-      { label: "Interessensgebiete", value: "Nicht eindeutig extrahierbar." },
-      { label: "Wiederkehrende Themen", value: "Nicht eindeutig extrahierbar." },
-      { label: "Brennpunkte", value: "Nicht eindeutig extrahierbar." },
-      { label: "Meinungsverschiedenheiten", value: "Nicht eindeutig extrahierbar." },
-      { label: "Potenzielle Konflikte", value: "Nicht eindeutig extrahierbar." },
-    ];
-  }
-} */
+    const sortedArray = extractDriversArray(result);
 
-/* export async function suggestJudgePatches(workspaceId: string, cards: DriverCard[]): Promise<JudgePatch[]> {
-  const patchPrompt = [
-    "Du bist judge_agent.",
-    "Vereinheitliche Terminologie und gib Vorschlaege als JSON-Array aus.",
-    "Format je Eintrag: { driverId, removed, added }.",
-    `DRIVERS:\n${JSON.stringify(cards.map((card) => ({ driverId: card.id, driverTitle: card.title, description: card.description })))}`,
-  ].join("\n\n");
+    const normalizeColumn = (rawCol?: string): DriverColumn => {
+      if (!rawCol) return "list";
+      const cleaned = rawCol.trim().toLowerCase().replace(/[_-]/g, "");
 
-  const patchAnswer = await chat(workspaceId, patchPrompt);
+      if (cleaned.includes("business")) return "businessGoals";
+      if (cleaned.includes("functional")) return "functionalRequirements";
+      if (cleaned.includes("quality")) return "qualityRequirements";
+      if (cleaned.includes("constraint")) return "constraints";
 
-  try {
-    const parsed = extractJsonBlock(patchAnswer.answer);
-    if (!Array.isArray(parsed)) return [];
-
-    return parsed
-      .filter((item): item is Record<string, unknown> => Boolean(item) && typeof item === "object")
-      .map((item) => {
-        const driverId = String(item.driverId || "");
-        const card = cards.find((entry) => entry.id === driverId);
-        return {
-          driverId,
-          driverTitle: card?.title || "Unknown Driver",
-          removed: String(item.removed || ""),
-          added: String(item.added || ""),
-        };
-      })
-      .filter((item) => item.driverId && item.removed && item.added);
-  } catch {
-    return [];
-  }
-} */
-
-/* export function applyJudgePatches(cards: DriverCard[], patches: JudgePatch[]): DriverCard[] {
-  if (patches.length === 0) return cards;
-
-  return cards.map((card) => {
-    const hit = patches.find((patch) => patch.driverId === card.id);
-    if (!hit) return card;
-
-    const escaped = hit.removed.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    const pattern = new RegExp(`\\b${escaped}\\b`, "gi");
-
-    return {
-      ...card,
-      description: card.description.replace(pattern, hit.added),
+      return "list";
     };
-  });
+
+    const updateMap = new Map<string, DriverColumn>();
+
+    sortedArray.forEach((item) => {
+      const rawId = item.driverId;
+      const rawCol = item.column;
+
+      console.log("[runMatrixSort] Processing item from KI:", { rawId, rawCol, fullItem: item });
+
+      if (rawId && rawCol) {
+        const normalizedId = String(rawId).trim().toLowerCase();
+        const targetCol = normalizeColumn(String(rawCol));
+        updateMap.set(normalizedId, targetCol);
+        console.log("[runMatrixSort] Adding to updateMap:", { rawId, normalizedId, targetCol });
+      }
+    });
+
+    console.log("[runMatrixSort] updateMap entries:", Array.from(updateMap.entries()));
+    console.log("[runMatrixSort] cards:", cards.map(c => ({ id: c.id, driverId: c.rawDriver?.driverId })));
+
+    return cards.map((card) => {
+      // Die KI gibt driverId zurück, also matchen wir gegen rawDriver.driverId
+      const cardRawDriverId = String(card.rawDriver?.driverId || "").trim().toLowerCase();
+      const cardId = String(card.id).trim().toLowerCase();
+
+      const targetCol = updateMap.get(cardRawDriverId) || updateMap.get(cardId);
+
+      console.log("[runMatrixSort] Matching card:", { 
+        cardId: card.id, 
+        cardRawDriverId, 
+        targetCol,
+        hasRawDriverId: !!card.rawDriver?.driverId
+      });
+
+      if (!targetCol) return card;
+
+      return {
+        ...card,
+        column: targetCol,
+      };
+    });
+  } catch (error) {
+    console.error("[runMatrixSort] Error:", error);
+    return cards;
+  }
 }
- */

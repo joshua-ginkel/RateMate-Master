@@ -27,7 +27,16 @@ export default function QualityAttributeCard({
         }
     };
 
-    const handleContainerClick = () => {
+    const handleContainerClick = (e: React.MouseEvent) => {
+        // Prüfen, ob der Klick auf einem interaktiven Element stattfand
+        const target = e.target as HTMLElement;
+        const isEditableField = target.closest('[data-editable-field="true"]');
+        
+        // Wenn auf einem interaktiven Element geklickt wurde, nicht öffnen
+        if (isEditableField) {
+            return;
+        }
+        
         if (!disabled && onSelect) {
             onSelect(template.driverId || "");
         }
@@ -66,15 +75,15 @@ export default function QualityAttributeCard({
                         alignItems: "center",
                         borderBottom: "1px solid #e5e7eb"
                     }}
-                    onClick={(e) => e.stopPropagation()}
                 >
                     <div style={{ flex: 1 }}>
                         <div style={{ fontWeight: "600", fontSize: "15px", color: isSelected ? "#065f46" : "#1f2937", marginBottom: "4px" }}>
                             <EditableField
-                                value={template.qualityAttribute || "Quality Attribute"}
-                                onSave={(val) => handleFieldChange("qualityAttribute", val)}
+                                data-editable-field="true"
+                                value={template.driverName || "Driver"}
+                                onSave={(val) => handleFieldChange("driverName", val)}
                                 disabled={disabled}
-                                placeholder="Quality Attribute"
+                                placeholder="Driver Name"
                             />
                         </div>
                         <div style={{ fontSize: "12px", color: isSelected ? "#0d6e4f" : "#6b7280", fontFamily: "monospace" }}>
@@ -136,7 +145,7 @@ export default function QualityAttributeCard({
                             }}
                         >
                             <h2 style={{ margin: 0, fontSize: "20px", color: "#1f2937" }}>
-                                {template.qualityAttribute || "Quality Attribute"}
+                                {template.driverName || "Driver Template"}
                             </h2>
                             <button
                                 type="button"
@@ -166,7 +175,7 @@ export default function QualityAttributeCard({
     );
 }
 
-// --- TEMPLATE (Fokussiert auf das Layout im Bild) ---
+// --- TEMPLATE (Angepasst an das Layout der Grafik) ---
 function QualityAttributeTemplate({
     template,
     onUpdate,
@@ -203,8 +212,8 @@ function QualityAttributeTemplate({
     });
 
     const labelStyle: React.CSSProperties = {
-        width: "240px",
-        minWidth: "240px",
+        width: "160px",
+        minWidth: "160px",
         backgroundColor: colors.headerBg,
         color: colors.headerText,
         fontWeight: "bold",
@@ -226,132 +235,152 @@ function QualityAttributeTemplate({
         boxSizing: "border-box"
     };
 
-    const splitContainerStyle: React.CSSProperties = {
-        display: "flex",
-        gap: "16px",
-        marginBottom: "16px",
-    };
-
-    const splitBoxStyle: React.CSSProperties = {
-        flex: 1,
-        border: `1px solid ${colors.border}`,
-        display: "flex",
-        flexDirection: "column",
-    };
-
-    const splitBoxHeaderStyle: React.CSSProperties = {
-        backgroundColor: colors.headerBg,
-        color: colors.headerText,
-        fontWeight: "bold",
-        padding: "8px 12px",
-        borderBottom: `1px solid ${colors.border}`,
-        fontSize: "14px",
-    };
-
-    const splitBoxContentStyle: React.CSSProperties = {
-        backgroundColor: colors.cellBgRight,
-        color: colors.text,
-        padding: "8px 12px",
-        flex: 1,
-        fontSize: "14px",
-        whiteSpace: "pre-wrap",
-    };
-
     return (
         <div style={{ padding: "8px", background: "#ffffff" }}>
             
-            {/* --- BLOCK 1: Name & ID --- */}
+            {/* --- OBERER BEREICH: 2 Spalten (Categorization & Responsibilities) --- */}
+            <div style={{ display: "flex", gap: "16px", marginBottom: "16px", flexWrap: "wrap" }}>
+                
+                {/* Spalte 1: Categorization */}
+                <div style={{ flex: 1, minWidth: "300px", ...blockStyle, marginBottom: 0 }}>
+                    <div style={{ backgroundColor: colors.headerBg, color: colors.headerText, fontWeight: "bold", padding: "8px 12px", borderBottom: `1px solid ${colors.border}`, fontSize: "14px" }}>
+                        Categorization
+                    </div>
+                    <div style={rowStyle()}>
+                        <div style={labelStyle}>Driver Name</div>
+                        <div style={valueStyle}>
+                            <EditableField data-editable-field="true" value={template.driverName || ""} onSave={(val) => handleFieldChange("driverName", val)} disabled={disabled} />
+                        </div>
+                    </div>
+                    <div style={rowStyle()}>
+                        <div style={labelStyle}>Driver ID</div>
+                        <div style={valueStyle}>{template.driverId || "N/A"}</div>
+                    </div>
+                    <div style={rowStyle()}>
+                        <div style={labelStyle}>Status</div>
+                        <div style={valueStyle}>
+                            <EditableField data-editable-field="true" value={template.status || ""} onSave={(val) => handleFieldChange("status", val)} disabled={disabled} />
+                        </div>
+                    </div>
+                    <div style={rowStyle(true)}>
+                        <div style={labelStyle}>Priority</div>
+                        <div style={valueStyle}>
+                            <EditableField data-editable-field="true" value={template.priority || ""} onSave={(val) => handleFieldChange("priority", val)} disabled={disabled} />
+                        </div>
+                    </div>
+                </div>
+
+                {/* Spalte 2: Responsibilities */}
+                <div style={{ flex: 1, minWidth: "300px", ...blockStyle, marginBottom: 0 }}>
+                    <div style={{ backgroundColor: colors.headerBg, color: colors.headerText, fontWeight: "bold", padding: "8px 12px", borderBottom: `1px solid ${colors.border}`, fontSize: "14px" }}>
+                        Responsibilities
+                    </div>
+                    <div style={rowStyle()}>
+                        <div style={labelStyle}>Supporter</div>
+                        <div style={valueStyle}>
+                            <EditableField data-editable-field="true" value={template.supporter || ""} onSave={(val) => handleFieldChange("supporter", val)} disabled={disabled} />
+                        </div>
+                    </div>
+                    <div style={rowStyle()}>
+                        <div style={labelStyle}>Sponsor</div>
+                        <div style={valueStyle}>
+                            <EditableField data-editable-field="true" value={template.sponsor || ""} onSave={(val) => handleFieldChange("sponsor", val)} disabled={disabled} />
+                        </div>
+                    </div>
+                    <div style={rowStyle()}>
+                        <div style={labelStyle}>Author</div>
+                        <div style={valueStyle}>
+                            <EditableField data-editable-field="true" value={template.author || ""} onSave={(val) => handleFieldChange("author", val)} disabled={disabled} />
+                        </div>
+                    </div>
+                    <div style={rowStyle(true)}>
+                        <div style={labelStyle}>Inspector</div>
+                        <div style={valueStyle}>
+                            <EditableField data-editable-field="true" value={template.inspector || ""} onSave={(val) => handleFieldChange("inspector", val)} disabled={disabled} />
+                        </div>
+                    </div>
+                </div>
+
+            </div>
+
+            {/* --- UNTERER BEREICH: Matrix-Tabelle (Description & Quantification) --- */}
             <div style={blockStyle}>
+                {/* Tabellen-Kopfzeile */}
+                <div style={{ display: "flex", backgroundColor: colors.headerBg, color: colors.headerText, fontWeight: "bold", borderBottom: `1px solid ${colors.border}`, fontSize: "14px" }}>
+                    <div style={{ flex: 1, padding: "8px 12px", borderRight: `1px solid ${colors.border}` }}>Description</div>
+                    <div style={{ flex: 1, padding: "8px 12px" }}>Quantification</div>
+                </div>
+
+                {/* Zeile 1: Environment */}
                 <div style={rowStyle()}>
-                    <div style={labelStyle}>Driver Name</div>
+                    <div style={{ ...labelStyle, width: "120px", minWidth: "120px" }}>Environment</div>
                     <div style={valueStyle}>
-                        <EditableField value={template.driverName || ""} onSave={(val) => handleFieldChange("driverName", val)} disabled={disabled} />
+                        <EditableField
+                            data-editable-field="true"
+                            value={template.environmentDescription || ""}
+                            type="textarea"
+                            onSave={(val) => handleFieldChange("environmentDescription", val)}
+                            placeholder="Beschreibung der Umgebung..."
+                            disabled={disabled}
+                        />
+                    </div>
+                    <div style={valueStyle}>
+                        <EditableField
+                            data-editable-field="true"
+                            value={template.environmentQuantification || ""}
+                            type="textarea"
+                            onSave={(val) => handleFieldChange("environmentQuantification", val)}
+                            placeholder="Quantifizierung..."
+                            disabled={disabled}
+                        />
                     </div>
                 </div>
-                <div style={rowStyle(true)}>
-                    <div style={labelStyle}>Driver ID</div>
-                    <div style={valueStyle}>{template.driverId || "N/A"}</div>
-                </div>
-            </div>
 
-            {/* --- BLOCK 2: Steps & Decisions --- */}
-            <div style={blockStyle}>
+                {/* Zeile 2: Stimulus */}
                 <div style={rowStyle()}>
-                    <div style={labelStyle}>Steps</div>
+                    <div style={{ ...labelStyle, width: "120px", minWidth: "120px" }}>Stimulus</div>
                     <div style={valueStyle}>
                         <EditableField
-                            value={template.steps || ""}
+                            data-editable-field="true"
+                            value={template.stimulusDescription || ""}
                             type="textarea"
-                            onSave={(val) => handleFieldChange("steps", val)}
-                            placeholder="Schritte eintragen..."
+                            onSave={(val) => handleFieldChange("stimulusDescription", val)}
+                            placeholder="Beschreibung des Stimulus..."
+                            disabled={disabled}
+                        />
+                    </div>
+                    <div style={valueStyle}>
+                        <EditableField
+                            data-editable-field="true"
+                            value={template.stimulusQuantification || ""}
+                            type="textarea"
+                            onSave={(val) => handleFieldChange("stimulusQuantification", val)}
+                            placeholder="Quantifizierung..."
                             disabled={disabled}
                         />
                     </div>
                 </div>
+
+                {/* Zeile 3: Response */}
                 <div style={rowStyle(true)}>
-                    <div style={labelStyle}>Related Design Decisions</div>
+                    <div style={{ ...labelStyle, width: "120px", minWidth: "120px" }}>Response</div>
                     <div style={valueStyle}>
                         <EditableField
-                            value={template.relatedDesignDecisions || ""}
+                            data-editable-field="true"
+                            value={template.responseDescription || ""}
                             type="textarea"
-                            onSave={(val) => handleFieldChange("relatedDesignDecisions", val)}
-                            placeholder="Design Decisions eintragen..."
+                            onSave={(val) => handleFieldChange("responseDescription", val)}
+                            placeholder="Beschreibung der Response..."
                             disabled={disabled}
                         />
                     </div>
-                </div>
-            </div>
-
-            {/* --- BLOCK 3: Pros & Cons --- */}
-            <div style={splitContainerStyle}>
-                <div style={splitBoxStyle}>
-                    <div style={splitBoxHeaderStyle}>Pros & Opportunities</div>
-                    <div style={splitBoxContentStyle}>
+                    <div style={valueStyle}>
                         <EditableField
-                            value={template.prosAndOpportunities || ""}
+                            data-editable-field="true"
+                            value={template.responseQuantification || ""}
                             type="textarea"
-                            onSave={(val) => handleFieldChange("prosAndOpportunities", val)}
-                            placeholder="Vorteile & Chancen..."
-                            disabled={disabled}
-                        />
-                    </div>
-                </div>
-                <div style={splitBoxStyle}>
-                    <div style={splitBoxHeaderStyle}>Cons & Risks</div>
-                    <div style={splitBoxContentStyle}>
-                        <EditableField
-                            value={template.consAndRisks || ""}
-                            type="textarea"
-                            onSave={(val) => handleFieldChange("consAndRisks", val)}
-                            placeholder="Nachteile & Risiken..."
-                            disabled={disabled}
-                        />
-                    </div>
-                </div>
-            </div>
-
-            {/* --- BLOCK 4: Assumptions & Trade-Offs --- */}
-            <div style={{ ...splitContainerStyle, marginBottom: "0" }}>
-                <div style={splitBoxStyle}>
-                    <div style={splitBoxHeaderStyle}>Assumptions & Quantifications</div>
-                    <div style={splitBoxContentStyle}>
-                        <EditableField
-                            value={template.assumptionsAndQuantifications || ""}
-                            type="textarea"
-                            onSave={(val) => handleFieldChange("assumptionsAndQuantifications", val)}
-                            placeholder="Annahmen eintragen..."
-                            disabled={disabled}
-                        />
-                    </div>
-                </div>
-                <div style={splitBoxStyle}>
-                    <div style={splitBoxHeaderStyle}>Trade-Offs</div>
-                    <div style={splitBoxContentStyle}>
-                        <EditableField
-                            value={template.tradeOffs || ""}
-                            type="textarea"
-                            onSave={(val) => handleFieldChange("tradeOffs", val)}
-                            placeholder="Trade-Offs eintragen..."
+                            onSave={(val) => handleFieldChange("responseQuantification", val)}
+                            placeholder="Quantifizierung..."
                             disabled={disabled}
                         />
                     </div>

@@ -8,20 +8,25 @@ from services.progress_service import progress_service
 
 class ArchitectureDriverService:
     
-    def persist_transformed_drivers(self, workspace_id: str, drivers: list):
-        """
-        Persistiert transformierte Driver (mit originalDriverId, transformedText, targetColumn).
-        Akzeptiert sowohl ArchitectureDriverSchema als auch transformierte Driver.
-        """
-        normalized_drivers = []
-        for driver in drivers:
-            # Wenn driver bereits transformiert ist (mit originalDriverId), direkt übernehmen
-            if "originalDriverId" in driver:
-                normalized_drivers.append(driver)
-            else:
-                # Andernfalls ArchitectureDriverSchema verwenden
-                normalized_drivers.append(ArchitectureDriverSchema.model_validate(driver).model_dump())
+    def persist_transformed_drivers(self, workspace_id, drivers):
+        # 1. Extrahiere die eigentliche Liste, falls ein Dict oder Pydantic-Objekt übergeben wurde
+        if isinstance(drivers, dict):
+            drivers_list = drivers.get("drivers", [])
+        elif hasattr(drivers, "drivers"):
+            drivers_list = drivers.drivers
+        elif isinstance(drivers, list):
+            drivers_list = drivers
+        else:
+            drivers_list = []
 
+        # 2. Validieren und Normalisieren
+        normalized_drivers = []
+        for driver in drivers_list:
+            if isinstance(driver, ArchitectureDriverSchema):
+                normalized_drivers.append(driver.model_dump())
+            elif isinstance(driver, dict):
+                normalized_drivers.append(ArchitectureDriverSchema.model_validate(driver).model_dump())
+                
         workspace_dir = os.path.join("workspaces", workspace_id)
         os.makedirs(workspace_dir, exist_ok=True)
 
@@ -30,7 +35,7 @@ class ArchitectureDriverService:
             json.dump({"drivers": normalized_drivers}, file_handle, ensure_ascii=False, indent=2)
 
         return normalized_drivers
-    
+
     def get_drivers(self, workspace_id: str) -> list:
         """
         Liest die transformierten Driver aus der JSON-Datei.

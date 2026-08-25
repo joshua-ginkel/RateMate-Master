@@ -1,320 +1,258 @@
 import json
-from crewai import Crew, Process
+import os
+from pathlib import Path
+from typing import List, Any, Union
 
 from crew import AppCrewManager
-from services.progress_service import progress_service
+from crewai import Crew, Process
+from crewai.crews.crew_output import CrewOutput
+from crewai.types.streaming import CrewStreamingOutput  # Import-Pfad korrigiert
 
 
 class CrewService:
-    """ async def simulate_stakeholder(
-        self,
-        role: str,
-        repo_path: str,
-        workspace_id: str,
-        manual_concerns: list[str]
-    ) -> list[Concern]:
+    """
+    Service class to manage and execute CrewAI crews.
+    """
+
+    def __init__(self):
+        self.app_crew_manager = AppCrewManager()
+
+    async def transform_business_goals(self, workspace_id: str, drivers: list) -> list:
+        """
+        Transform business goals into functional/quality requirements.
+        """
+        # Prepare the input for the task
+        drivers_json = json.dumps(drivers, ensure_ascii=False, indent=2)
         
-        async def log(msg: str):
-            await progress_service.publish(msg)
-
-        await log(f"{role}: Analyse wird vorbereitet")
-        rate_mate = AppCrewManager()
-        
-        # 1. Agent und Task über die Factories holen
-        agent_factory = getattr(rate_mate, role, None)
-        if agent_factory is None:
-            raise ValueError(f"Unknown agent: {role}")
-
-        await log(f"{role}: Agent wird erstellt")
-        agent = agent_factory()
-
-        task_map = {
-            "architect": rate_mate.collect_doubts_architecture_task,  # type: ignore
-            "developer": rate_mate.collect_doubts_implementation_task,  # type: ignore
-            "external_validator": rate_mate.collect_doubts_project_task  # type: ignore
-        }
-
-        task_factory = task_map.get(role)
-        if task_factory is None:
-            raise ValueError(f"No task mapped for role: {role}")
-
-        await log(f"{role}: Task wird vorbereitet")
-        task = task_factory()
-        task.agent = agent 
-
-        # 2. Die isolierte Crew zusammenbauen
-        isolated_crew = Crew(
-            agents=[agent],
-            tasks=[task],
-            process=Process.sequential,
-            verbose=True
+        # Create the crew
+        crew = Crew(  # type: ignore
+            agents=[
+                self.app_crew_manager.transformer_agent(),  # type: ignore
+            ],
+            tasks=[
+                self.app_crew_manager.transform_business_goals_task(),  # type: ignore
+            ],
+            process=Process.sequential,  # type: ignore
+            verbose=True  # type: ignore
         )
-
-        # 3. HIER DIE INJEKTION: Jetzt verpassen wir der isolierten Crew die ID!
-        for a in isolated_crew.agents:
-            for tool in getattr(a, "tools", []):
-                if getattr(tool, "name", None) == "rag_search":
-                    tool.workspace_id = workspace_id
-
-        print("TASK AGENT:", task.agent)
-        print("TASK OUTPUT:", task.output_json)
-
-        await log("Kickoff for role: " + role)            
-        result = await isolated_crew.kickoff_async(
+        
+        # Run the crew
+        result = await crew.kickoff_async(
             inputs={
-                "repo_path": repo_path,
-                "workspace_id": workspace_id,
-                "manual_concerns": manual_concerns,
-                "topic": "software architecture evaluation"
+                "drivers": drivers_json
             }
         )
         
-        await log(f"{role}: Analyse abgeschlossen")
-
-        # ---------------------------------------------------------
-        # SAFE OUTPUT PARSING (FIXED FOR PYDANTIC V2 NAMESPACE BUG)
-        # ---------------------------------------------------------
-        await log(f"{role}: Ergebnisse werden verarbeitet")
-        
-        pydantic_output = getattr(result, "pydantic", None)
-
-        if pydantic_output:
-            try:
-                pydantic_list = getattr(pydantic_output, "punkte", [])
-                if pydantic_list:
-                    await log(f"{role}: {len(pydantic_list)} Concerns via Pydantic extrahiert")
-                    
-                    cleaned_concerns: list[Concern] = []
-                    for item in pydantic_list:
-                        title = getattr(item, "title", None) or getattr(item, "punkte", "untitled")
-                        description = getattr(item, "description", None) or getattr(item, "beschreibung", "")
-                        priority = getattr(item, "priority", None) or getattr(item, "prioritaet", "low")
-                        
-                        # Normalisiere Priorität: "critical" -> "high"
-                        priority_str = str(priority).lower()
-                        if priority_str in ["critical", "urgent"]:
-                            priority_str = "high"
-                        elif priority_str not in ["high", "medium", "low"]:
-                            priority_str = "low"
-                        
-                        cleaned_concerns.append(Concern(
-                            title=title,
-                            description=description,
-                            priority=priority_str
-                        ))
-                    return cleaned_concerns
-                    
-            except Exception as pydantic_err:
-                print(f"⚠️ Pydantic-Direktauslesung fehlgeschlagen: {pydantic_err}")
-
-        # Fallback über robustes JSON-Parsing
-        raw = getattr(result, "raw", str(result))
-        
-        # Säubere eventuelle Markdown-Formatierungen des LLMs
-        if raw.startswith("```json"):
-            raw = raw.replace("```json", "", 1)
-        if raw.endswith("```"):
-            raw = raw.rsplit("```", 1)[0]
-        raw = raw.strip()
-
+        # Parse the result
         try:
-            data = json.loads(raw, strict=False)
-            
-            if isinstance(data, dict):
-                items = data.get("punkte") or data.get("concerns") or []
-            elif isinstance(data, list):
-                items = data
+            # Extract string from CrewOutput or CrewStreamingOutput
+            if isinstance(result, CrewOutput):
+                result_str = result.raw
+            elif isinstance(result, CrewStreamingOutput):
+                result_str = str(result)
             else:
-                items = []
+                result_str = str(result)
             
-            await log(f"{role}: {len(items)} Findings via JSON-Fallback gefunden")
-            
-            concerns: list[Concern] = []
-            for item in items:
-                if isinstance(item, dict):
-                    priority_val = (item.get("priority") or "low").lower()
-                    # Normalisiere Priorität: "critical" -> "high"
-                    if priority_val in ["critical", "urgent"]:
-                        priority_val = "high"
-                    elif priority_val not in ["high", "medium", "low"]:
-                        priority_val = "low"
-                    
-                    concerns.append(Concern(
-                        title=item.get("title") or item.get("punkte") or "untitled",
-                        description=item.get("description") or item.get("beschreibung") or "",
-                        priority=priority_val
-                    ))
-            return concerns
+            result_json = json.loads(result_str)
+            return result_json
+        except json.JSONDecodeError:
+            # If the result is not JSON, return it as a string
+            if isinstance(result, CrewOutput):
+                result_str = result.raw
+            elif isinstance(result, CrewStreamingOutput):
+                result_str = str(result)
+            else:
+                result_str = str(result)
+            return [{"transformedText": result_str, "targetColumn": "functionalRequirements"}]
 
-        except Exception as e:
-            print(f"❌ Komplett-Crash beim Parsing: {str(e)}")
-            return [
-                Concern(
-                    title=f"Raw Analysis Output ({role})",
-                    description=raw,
-                    priority="medium"
-                )
-            ] """
-
-    async def transform_business_goals(
-        self,
-        workspace_id: str,
-        drivers: list
-    ) -> list:
-        """Transformiert Business Goals in Functional/Quality Requirements."""
+    async def transform_quality_attributes_to_driver_template(self, workspace_id: str, quality_requirements: list) -> list:
+        """
+        Transform quality requirements into architecture driver templates.
+        """
+        # Prepare the input for the task
+        quality_requirements_json = json.dumps(quality_requirements, ensure_ascii=False, indent=2)
         
-        async def log(msg: str):
-            await progress_service.publish(msg)
-
-        await log("Business Goals Transformation: Crew Kite startet...")
-        print(f"[CrewService] Transform business goals for workspace {workspace_id} | drivers={len(drivers)}")
-
-        rate_mate = AppCrewManager()
-
-        # Hole den transformer_agent
-        agent = rate_mate.transformer_agent() # type: ignore
-
-        # Hole die transform_business_goals_task
-        task = rate_mate.transform_business_goals_task() # type: ignore
-        task.agent = agent
-
-        # Erstelle die Crew
-        crew = Crew(
-            agents=[agent],
-            tasks=[task],
-            process=Process.sequential,
-            verbose=True
+        # Create the crew
+        crew = Crew(  # type: ignore
+            agents=[
+                self.app_crew_manager.transformer_agent(),  # type: ignore
+            ],
+            tasks=[
+                self.app_crew_manager.transform_quality_attributes_to_driver_template_task(),  # type: ignore
+            ],
+            process=Process.sequential,  # type: ignore
+            verbose=True  # type: ignore
         )
+        
+        # Run the crew
+        result = await crew.kickoff_async(
+            inputs={
+                "quality_requirements": quality_requirements_json
+            }
+        )
+        
+        # Parse the result
+        try:
+            # Extract string from CrewOutput or CrewStreamingOutput
+            if isinstance(result, CrewOutput):
+                result_str = result.raw
+            elif isinstance(result, CrewStreamingOutput):
+                result_str = str(result)
+            else:
+                result_str = str(result)
+            
+            result_json = json.loads(result_str)
+            return result_json
+        except json.JSONDecodeError:
+            # If the result is not JSON, return it as a string
+            if isinstance(result, CrewOutput):
+                result_str = result.raw
+            elif isinstance(result, CrewStreamingOutput):
+                result_str = str(result)
+            else:
+                result_str = str(result)
+            return [{"driverName": "Unknown", "driverId": "AD.UNKNOWN", "steps": result_str}]
 
-        # Inject workspace_id in rag_search tool
-        for a in crew.agents:
-            for tool in getattr(a, "tools", []):
-                if getattr(tool, "name", None) == "rag_search":
-                    tool.workspace_id = workspace_id
-
-        await log("Business Goals Transformation: Crew kickoff...")
+    async def run_quality_check(self, workspace_id: str, requirements_list: list, driver_templates: list | None = None) -> dict:
+        """
+        Run the quality check crew to analyze requirements and return integrity ratings.
+        """
+        # Prepare the input for the task
+        print(f"[CrewService] Workspace ID: {workspace_id}")
+        print(f"[CrewService] Requirements list: {json.dumps(requirements_list, ensure_ascii=False, indent=2)}")
+        if driver_templates:
+            print(f"[CrewService] Driver templates: {len(driver_templates)} templates received")
+        requirements_list_json = json.dumps(requirements_list, ensure_ascii=False, indent=2)
+        
+        # Create the crew
+        crew = self.app_crew_manager.quality_check_crew(workspace_id)  # type: ignore
+        
+        # Run the crew
         result = await crew.kickoff_async(
             inputs={
                 "workspace_id": workspace_id,
-                "drivers": json.dumps(drivers, indent=2, ensure_ascii=False)
+                "requirements_list": requirements_list_json,
+                "driver_templates": json.dumps(driver_templates, ensure_ascii=False, indent=2) if driver_templates else "[]"
             }
         )
-
-        await log("Business Goals Transformation: Ergebnisse werden verarbeitet")
-        print(f"[CrewService] Transform business goals result: {result}")
-
-        # Parse das Ergebnis
-        raw = getattr(result, "raw", str(result))
-
-        # Säubere eventuelle Markdown-Formatierungen des LLMs
-        if raw.startswith("```json"):
-            raw = raw.replace("```json", "", 1)
-        if raw.endswith("```"):
-            raw = raw.rsplit("```", 1)[0]
-        raw = raw.strip()
-
-        try:
-            data = json.loads(raw, strict=False)
-
-            if isinstance(data, list):
-                # Füge originalDriverId hinzu, um die Zuordnung zu behalten
-                # Das LLM behält nun die ursprüngliche driverId bei (ohne Suffixe wie .FUNC, .QUAL)
-                for item in data:
-                    original_id = item.get("driverId", "")
-                    # Entferne Suffixe wie .FUNC, .QUAL, .CONSTRAINT, falls vorhanden
-                    # (das LLM sollte diese nicht hinzufügen, aber zur Sicherheit)
-                    if original_id.endswith(".FUNC") or original_id.endswith(".QUAL") or original_id.endswith(".CONSTRAINT"):
-                        base_id = original_id.rsplit(".", 1)[0]
-                        item["originalDriverId"] = base_id
-                    else:
-                        # Die driverId ist bereits die ursprüngliche ID
-                        item["originalDriverId"] = original_id
-                
-                await log(f"Business Goals Transformation: {len(data)} transformierte Drivers extrahiert")
-                return data
-            else:
-                await log("Business Goals Transformation: Unerwartetes Format")
-                return []
-
-        except Exception as e:
-            print(f"❌ Komplett-Crash beim Parsing: {str(e)}")
-            await log(f"ERROR: Business Goals Transformation parsing failed: {str(e)}")
-            return []
-
-    async def transform_quality_attributes_to_driver_template(
-        self,
-        workspace_id: str,
-        quality_requirements: list
-    ) -> list:
-        """Transformiert Quality Attributes ins Driver Template."""
         
-        async def log(msg: str):
-            await progress_service.publish(msg)
+        # Extract string from CrewOutput or CrewStreamingOutput
+        if isinstance(result, CrewOutput):
+            result_str = result.raw
+        elif isinstance(result, CrewStreamingOutput):
+            result_str = str(result)
+        else:
+            result_str = str(result)
+        
+        # Parse as JSON
+        try:
+            result_json = json.loads(result_str) if result_str else {}
+            
+            # Ensure all required fields are present
+            # Use 'drivers' if 'driverIntegrity' is missing (backward compatibility)
+            if "driverIntegrity" not in result_json and "drivers" in result_json:
+                # Convert drivers to driverIntegrity
+                result_json["driverIntegrity"] = result_json.pop("drivers")
+            
+            # Ensure averageSeverity and averageBalance are present
+            if "averageSeverity" not in result_json:
+                result_json["averageSeverity"] = 0.0
+            if "averageBalance" not in result_json:
+                result_json["averageBalance"] = 0.0
+            
+            # Recalculate averages from driverIntegrity if not present or invalid
+            driver_integrity = result_json.get("driverIntegrity", [])
+            if driver_integrity:
+                total_severity = sum(f.get("severity", 0) for f in driver_integrity)
+                total_balance = sum(f.get("balance", 0) for f in driver_integrity)
+                avg_severity = total_severity / len(driver_integrity)
+                avg_balance = total_balance / len(driver_integrity)
+                
+                result_json["averageSeverity"] = avg_severity
+                result_json["averageBalance"] = avg_balance
+            
+            # Calculate integrity rating if not present or update if present
+            if "integrityRating" not in result_json:
+                avg_severity = result_json.get("averageSeverity", 0.0)
+                avg_balance = result_json.get("averageBalance", 0.0)
+                product = avg_severity * avg_balance
+                
+                if product >= 13:
+                    result_json["integrityRating"] = "FULL"
+                elif product >= 9:
+                    result_json["integrityRating"] = "LARGE"
+                elif product >= 5:
+                    result_json["integrityRating"] = "PARTIAL"
+                else:
+                    result_json["integrityRating"] = "NO"
+            
+            return result_json
+        except json.JSONDecodeError:
+            # If not JSON, return empty structure
+            return {
+                "driverIntegrity": [],
+                "averageSeverity": 0.0,
+                "averageBalance": 0.0,
+                "integrityRating": "N/A"
+            }
 
-        await log("Quality Attributes to Driver Template Transformation: Crew Kite startet...")
-        print("[CrewService] Transform quality attributes to driver template for workspace {workspace_id} | requirements={len(quality_requirements)}")
-
-        rate_mate = AppCrewManager()
-
-        # Hole den transformer_agent
-        agent = rate_mate.transformer_agent() # type: ignore
-
-        # Hole die transform_quality_attributes_to_driver_template_task
-        task = rate_mate.transform_quality_attributes_to_driver_template_task() # type: ignore
-        task.agent = agent
-
-        # Erstelle die Crew
-        crew = Crew(
-            agents=[agent],
-            tasks=[task],
-            process=Process.sequential,
-            verbose=True
+    async def matrix_sort(self, workspace_id: str, drivers: list) -> list:
+        """
+        Sort drivers into matrix columns based on their content.
+        """
+        # Prepare the input for the task
+        drivers_json = json.dumps(drivers, ensure_ascii=False, indent=2)
+        
+        # Create the crew
+        crew = Crew(  # type: ignore
+            agents=[
+                self.app_crew_manager.transformer_agent(),  # type: ignore
+            ],
+            tasks=[
+                self.app_crew_manager.matrix_sort_task(),  # type: ignore
+            ],
+            process=Process.sequential,  # type: ignore
+            verbose=True  # type: ignore
         )
-
-        # Inject workspace_id in rag_search tool
-        for a in crew.agents:
-            for tool in getattr(a, "tools", []):
-                if getattr(tool, "name", None) == "rag_search":
-                    tool.workspace_id = workspace_id
-
-        await log("Quality Attributes to Driver Template Transformation: Crew kickoff...")
+        
+        # Run the crew
         result = await crew.kickoff_async(
             inputs={
-                "workspace_id": workspace_id,
-                "quality_requirements": json.dumps(quality_requirements, indent=2, ensure_ascii=False)
+                "drivers": drivers_json
             }
         )
-
-        await log("Quality Attributes to Driver Template Transformation: Ergebnisse werden verarbeitet")
-        print(f"[CrewService] Transform quality attributes to driver template result: {result}")
-
-        # Parse das Ergebnis
-        raw = getattr(result, "raw", str(result))
-
-        # Säubere eventuelle Markdown-Formatierungen des LLMs
-        if raw.startswith("```json"):
-            raw = raw.replace("```json", "", 1)
-        if raw.endswith("```"):
-            raw = raw.rsplit("```", 1)[0]
-        raw = raw.strip()
-
-        try:
-            data = json.loads(raw, strict=False)
-
-            if isinstance(data, list):
-                # Füge originalDriverId hinzu, um die Zuordnung zu behalten
-                for item in data:
-                    original_id = item.get("driverId", "")
-                    item["originalDriverId"] = original_id
-                
-                await log(f"Quality Attributes to Driver Template Transformation: {len(data)} transformierte Templates extrahiert")
-                return data
-            else:
-                await log("Quality Attributes to Driver Template Transformation: Unerwartetes Format")
-                return []
-
-        except Exception as e:
-            print(f"❌ Komplett-Crash beim Parsing: {str(e)}")
-            await log(f"ERROR: Quality Attributes to Driver Template Transformation parsing failed: {str(e)}")
-            return []
         
+        # Parse the result
+        try:
+            if isinstance(result, CrewOutput):
+                result_str = result.raw
+            elif isinstance(result, CrewStreamingOutput):
+                result_str = str(result)
+            else:
+                result_str = str(result)
+            
+            cleaned_str = result_str.strip()
+            if cleaned_str.startswith("```"):
+                lines = cleaned_str.splitlines()
+                if lines[0].startswith("```"):
+                    lines = lines[1:]
+                if lines and lines[-1].startswith("```"):
+                    lines = lines[:-1]
+                cleaned_str = "\n".join(lines).strip()
+
+            # Try to parse as JSON
+            result_json = json.loads(cleaned_str)
+            
+            # If it's a single object, wrap in list
+            if isinstance(result_json, dict):
+                return [result_json]
+            
+            # If it's already a list, return as is
+            if isinstance(result_json, list):
+                return result_json
+            
+            return []
+        except json.JSONDecodeError as e:
+            # Falls es fehlschlägt, loggen wir den Fehler jetzt, statt ihn zu verschlucken!
+            print(f"[ERROR] JSONDecodeError: {e} | Raw Output was: {result_str}")
+            return []

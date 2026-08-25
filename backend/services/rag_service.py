@@ -1,28 +1,53 @@
+import json
 from pathlib import Path
+import traceback
 from typing import Optional
+from urllib.parse import urldefrag, urljoin
 
-from langchain_text_splitters import RecursiveCharacterTextSplitter
 import chromadb
+import httpx
+import yaml  # Für sauberes JSON-to-YAML Parsing
+from bs4 import BeautifulSoup
+from markdownify import markdownify as md
+
+# LangChain Text Splitters
+from langchain_text_splitters import (
+    RecursiveCharacterTextSplitter,
+    MarkdownHeaderTextSplitter
+)
+
 from tenacity import stop_after_attempt, retry, wait_exponential
 
 from services.progress_service import progress_service
 from modelRegistry import get_embeddings
-from bs4 import BeautifulSoup
-import PyPDF2
 
+# Fallback-Import für pymupdf4llm
+try:
+    import pymupdf4llm
+except ImportError:
+    pymupdf4llm = None
 
 
 class RagService:
 
     def __init__(self):
         self.embedding_model = get_embeddings()
-
         self.batch_size = 32  # stabil für API limits
 
+        # Definiere die Markdown-Header, an denen semantisch getrennt werden soll
+        self.headers_to_split_on = [
+            ("#", "Header 1"),
+            ("##", "Header 2"),
+            ("###", "Header 3"),
+            ("####", "Header 4"),
+        ]
+
+    # ======================================================
+    # REPOSITORY PREPARATION (CODE & JSON)
+    # ======================================================
+    
     async def prepare_repository(self, workspace_id: str):
-
         repo_path = Path(f"workspaces/{workspace_id}/repository")
-
         allowed_extensions = {
             ".py", ".java", ".js", ".ts", ".tsx", ".md", ".json",
             ".yaml", ".yml", ".xml", ".sql", ".gradle", ".kt", ".kts"
@@ -36,22 +61,24 @@ class RagService:
             return
 
         await log("RAG preparation started")
-
-        # -----------------------------
-        # 1. FILE INVENTORY
-        # -----------------------------
-        await log("Scanning repository files")
-
         documents = []
 
         for file in repo_path.rglob("*"):
-            if not file.is_file():
-                continue
-            if file.suffix.lower() not in allowed_extensions:
+            if not file.is_file() or file.suffix.lower() not in allowed_extensions:
                 continue
 
             try:
                 text = file.read_text(encoding="utf-8")
+                
+                # OPTIMIERUNG: JSON in YAML umwandeln für besseres Embedding
+                # (Ideal für Dateien wie HTMLSanityCheckerDrivers.json)
+                if file.suffix.lower() == ".json":
+                    try:
+                        parsed_json = json.loads(text)
+                        text = yaml.dump(parsed_json, allow_unicode=True, sort_keys=False)
+                    except Exception:
+                        pass # Falls JSON invalid, als reinen Text belassen
+
                 documents.append({
                     "text": text,
                     "path": str(file.relative_to(repo_path)),
@@ -61,158 +88,225 @@ class RagService:
 
         await log(f"{len(documents)} files found")
 
-        # -----------------------------
-        # 2. CHUNKING
-        # -----------------------------
-        splitter = RecursiveCharacterTextSplitter(
-            chunk_size=1500,
-            chunk_overlap=200
-        )
-
-        await log("Start chunking")
+        # Für reinen Code behalten wir den Recursive Splitter, für Markdown nutzen wir den semantischen
+        char_splitter = RecursiveCharacterTextSplitter(chunk_size=1500, chunk_overlap=200)
+        md_splitter = MarkdownHeaderTextSplitter(headers_to_split_on=self.headers_to_split_on)
 
         chunks = []
         for doc in documents:
             text = doc["text"]
-            print("\n" + "=" * 80)
-            print(f"[RAG SERVICE] Verarbeite Datei: {doc['path']}")
-            print(f"[RAG SERVICE] Dateigröße: {len(text)} Zeichen")
-            print("=" * 80)
             
-            split = splitter.create_documents([text])
-            print(f"[RAG SERVICE] Anzahl Chunks erstellt: {len(split)}")
+            # Wenn es eine Markdown-Datei ist (z.B. README.md), semantisch splitten
+            if doc["path"].endswith(".md"):
+                md_docs = md_splitter.split_text(text)
+                split = char_splitter.split_documents(md_docs) # Fallback für extrem lange Absätze
+            else:
+                split = char_splitter.create_documents([text])
             
-            # Berechne die Zeichenpositionen jeder Chunk-Grenze
-            # Um Overlap korrekt zu handhaben, berechnen wir die Position jedes Chunks
-            current_pos = 0
             for index, s in enumerate(split):
                 s.metadata["file_path"] = doc["path"]
                 s.metadata["chunk_index"] = index
-                
-                chunk_content = s.page_content
-                
-                print(f"\n[RAG SERVICE] Chunk {index + 1}:")
-                print(f"[RAG SERVICE]   chunk_content length: {len(chunk_content)}")
-                print(f"[RAG SERVICE]   chunk_content preview (first 100 chars): {chunk_content[:100]}")
-                print(f"[RAG SERVICE]   current_pos (Startsuche): {current_pos}")
-                
-                # Finde den Chunk ab der aktuellen Position (nicht vom Anfang des Textes)
-                # Das verhindert, dass bei Overlaps der falsche Chunk gefunden wird
-                search_start = max(0, current_pos - 100)  # Kleiner Puffer für Overlap
-                start_pos = text.find(chunk_content, search_start)
-                
-                print(f"[RAG SERVICE]   search_start: {search_start}")
-                print(f"[RAG SERVICE]   start_pos im Originaltext: {start_pos}")
-                
-                # Zeilennummern berechnen
-                if start_pos >= 0:
-                    text_before = text[:start_pos]
-                    start_line = text_before.count('\n') + 1
-                    
-                    # Berechne end_line basierend auf der Anzahl der Zeilenumbrüche im Chunk
-                    end_line = start_line + chunk_content.count('\n')
-                    
-                    print(f"[RAG SERVICE]   start_line: {start_line}")
-                    print(f"[RAG SERVICE]   end_line: {end_line}")
-                    print(f"[RAG SERVICE]   Zeilen im Chunk: {chunk_content.count(chr(10)) + 1}")
-                                        
-                    # Aktualisiere current_pos für den nächsten Chunk
-                    # WICHTIG: Verwende start_pos + len(chunk_content), nicht current_pos + len(chunk_content)
-                    current_pos = start_pos + len(chunk_content)
-                    print(f"[RAG SERVICE]   current_pos aktualisiert auf: {current_pos}")
-                else:
-                    print(f"[RAG SERVICE]   WARNING: Chunk nicht im Originaltext gefunden!")
-                    s.metadata["start_line"] = 1
-                    s.metadata["end_line"] = 1
-                    
-                    # Fallback: berechne current_pos basierend auf chunk_index
-                    # Jeder Chunk hat einen Overlap von 200 Zeichen
-                    if index > 0:
-                        prev_chunk = split[index - 1]
-                        current_pos = current_pos + len(prev_chunk.page_content) - 200  # Overlap subtrahieren
-                        print(f"[RAG SERVICE]   Fallback current_pos: {current_pos}")
             
             chunks.extend(split)
-            print(f"[RAG SERVICE] Gesamt-Chunks bis jetzt: {len(chunks)}")
 
         await log(f"{len(chunks)} Chunks created")
 
-        # -----------------------------
-        # 3. EMBEDDINGS (FHGENIE)
-        # -----------------------------
-        await log("Start creating embeddings")
-
-        embeddings = await self._embed_in_batches(
-            chunks,
-            log
-        )
-
-        # -----------------------------
-        # 4. CHROMA INSERT
-        # -----------------------------
-        await log("Saving in ChromaDB")
-
-        await self._store_in_chroma(
-            workspace_id,
-            chunks,
-            embeddings,
-            log
-        )
-
+        embeddings = await self._embed_in_batches(chunks, log)
+        await self._store_in_chroma(workspace_id, chunks, embeddings, log)
         await log("Repository ready")
 
+# ======================================================
+    # PDF / DOC DOCUMENTATION PREPARATION (pdfplumber)
     # ======================================================
-    # EMBEDDINGS
+
+    async def prepare_documentation(self, workspace_id: str, doc_path: Path):
+        """Indexiert eine einzelne Dokumentationsdatei (PDF mit pdfplumber oder Text)."""
+        import re
+        
+        async def log(msg: str):
+            print(f"[RAG-Doc] {msg}")
+            await progress_service.publish(msg)
+        
+        await log(f"Start Indexierung für: {doc_path.name}")
+        text = ""
+
+        try:
+            if doc_path.suffix.lower() == ".pdf":
+                import pdfplumber
+                with pdfplumber.open(doc_path) as pdf:
+                    for page in pdf.pages:
+                        # layout=True ENTFERNT: Liest zusammenhängenden Textfluss statt Spalten-Layouts
+                        extracted = page.extract_text()
+                        if extracted:
+                            text += extracted + "\n\n"
+                
+                # BEREINIGUNG: Mehrfache künstliche Zeilenumbrüche & Leerzeichen zusammenfassen
+                text = re.sub(r'[ \t]+', ' ', text)          # Mehrere Leerzeichen -> 1 Leerzeichen
+                text = re.sub(r'\n{3,}', '\n\n', text)       # Mehrere Leerzeilen -> 1 Leerzeile
+                
+                await log(f"PDF mit pdfplumber gelesen ({len(text)} Zeichen)")
+            else:
+                text = doc_path.read_text(encoding="utf-8")
+        except Exception as e:
+            await log(f"FEHLER bei PDF-Extraktion: {str(e)}")
+            traceback.print_exc()
+            return
+
+        if not text.strip():
+            await log("ERROR: No text extracted from document (Datei ist leer oder unlesbar)")
+            return
+
+        # Splitter mit expliziten Trennzeichen & Mindestabsätzen
+        char_splitter = RecursiveCharacterTextSplitter(
+            chunk_size=1000,
+            chunk_overlap=150,
+            separators=["\n\n", "\n", ". ", " ", ""]
+        )
+        
+        if doc_path.suffix.lower() == ".pdf":
+            final_docs = char_splitter.create_documents([text])
+        else:
+            md_splitter = MarkdownHeaderTextSplitter(headers_to_split_on=self.headers_to_split_on)
+            md_docs = md_splitter.split_text(text)
+            final_docs = char_splitter.split_documents(md_docs)
+
+        for index, s in enumerate(final_docs):
+            s.metadata["file_path"] = str(doc_path.name)
+            s.metadata["chunk_index"] = index
+            s.metadata["source"] = "documentation"
+            
+        await log(f"{len(final_docs)} Chunks aus Dokumentation erstellt")
+        
+        embeddings = await self._embed_in_batches(final_docs, log)
+        await self._store_in_chroma(
+            workspace_id, final_docs, embeddings, log, 
+            collection_name=f"workspace_{workspace_id}_doc"
+        )
+        await log("Dokumentation erfolgreich in ChromaDB gespeichert!")
+        
+    # ======================================================
+    # HTML DOCUMENTATION PREPARATION (Markdownify)
+    # ======================================================
+
+    async def prepare_html_url_documentation(self, workspace_id: str, start_url: str):
+        """Lädt eine HTML-Seite per URL, folgt Links zu Unterseiten, säubert sie und indiziert sie als Markdown-Chunks."""
+        async def log(msg: str):
+            print(f"[RAG-HTML-URL] {msg}")
+            await progress_service.publish(msg)
+
+        await log(f"Starte rekursiven Download der HTML-Dokumentation ab: {start_url}")
+        
+        # Stelle sicher, dass die Basis-URL mit einem Slash endet, damit urljoin richtig funktioniert
+        base_url = start_url if start_url.endswith('/') else start_url + '/'
+        
+        visited_urls = set()
+        queue = [start_url]
+        all_final_docs = []
+
+        try:
+            async with httpx.AsyncClient(follow_redirects=True, timeout=15.0) as client:
+                
+                while queue:
+                    current_url = queue.pop(0)
+                    
+                    if current_url in visited_urls:
+                        continue
+                    visited_urls.add(current_url)
+
+                    await log(f"Lade: {current_url}")
+                    
+                    try:
+                        response = await client.get(current_url)
+                        response.raise_for_status()
+                        html_content = response.text
+                    except Exception as e:
+                        await log(f"Überspringe {current_url} wegen Fehler: {str(e)}")
+                        continue
+
+                    soup = BeautifulSoup(html_content, "html.parser")
+
+                    # 1. NEU: Links extrahieren, BEVOR wir die Navigation (nav/header) löschen
+                    # Um sicherzugehen, suchen wir Links primär im <main> Bereich (falls vorhanden)
+                    main_content = soup.find('main') or soup
+                    for a_tag in main_content.find_all('a', href=True): # type: ignore
+                        next_url = urljoin(current_url, a_tag['href']) # type: ignore
+                        next_url, _ = urldefrag(next_url) # Anker (z.B. #content) entfernen, da es dieselbe Seite ist
+
+                        # Nur Links in die Queue packen, die ZUR GLEICHEN DOKUMENTATION gehören
+                        if next_url.startswith(base_url) and next_url not in visited_urls:
+                            queue.append(next_url)
+
+                    # 2. HTML Säubern (Dein bisheriger Code)
+                    for element in soup(["script", "style", "nav", "footer", "header", "aside"]):
+                        element.decompose()
+
+                    # 3. HTML in Markdown konvertieren
+                    md_text = md(str(soup), heading_style="ATX")
+                    if not md_text.strip():
+                        continue # Leere Seiten überspringen
+
+                    # 4. Chunking für diese spezifische Seite
+                    md_splitter = MarkdownHeaderTextSplitter(headers_to_split_on=self.headers_to_split_on)
+                    char_splitter = RecursiveCharacterTextSplitter(chunk_size=1000, chunk_overlap=150)
+
+                    md_docs = md_splitter.split_text(md_text)
+                    final_docs = char_splitter.split_documents(md_docs)
+
+                    for index, s in enumerate(final_docs):
+                        # Wir speichern die exakte URL der Unterseite in den Metadaten!
+                        s.metadata["file_path"] = current_url 
+                        s.metadata["chunk_index"] = index
+                        s.metadata["source"] = "html_url"
+                        
+                    all_final_docs.extend(final_docs)
+
+        except Exception as e:
+            await log(f"ERROR: Fataler Fehler beim Crawlen: {str(e)}")
+            return
+
+        if not all_final_docs:
+            await log("ERROR: Keine Dokumente extrahiert.")
+            return
+
+        await log(f"{len(all_final_docs)} Chunks aus insgesamt {len(visited_urls)} HTML-Seiten erstellt.")
+
+        # 5. Alles zusammen embedden und in ChromaDB speichern
+        embeddings = await self._embed_in_batches(all_final_docs, log)
+        await self._store_in_chroma(
+            workspace_id, all_final_docs, embeddings, log,
+            collection_name=f"workspace_{workspace_id}_doc"
+        )
+        await log("HTML-Dokumentation erfolgreich indiziert!")
+
+    # ======================================================
+    # EMBEDDINGS & CHROMA STORE (Unverändert, nur robuster)
     # ======================================================
 
     @retry(stop=stop_after_attempt(5), wait=wait_exponential(multiplier=1, min=5, max=20))
     async def _embed_in_batches(self, chunks, log):
-
         texts = [c.page_content for c in chunks]
-
         all_embeddings = []
-
         for i in range(0, len(texts), self.batch_size):
-
             batch_texts = texts[i:i + self.batch_size]
-
             try:
-                batch_embeddings = await self.embedding_model.aembed_documents(
-                    batch_texts
-                )
+                batch_embeddings = await self.embedding_model.aembed_documents(batch_texts)
                 all_embeddings.extend(batch_embeddings)
-
             except Exception as e:
                 await log(f"Embedding Fehler im Batch: {str(e)}")
                 raise
-
         return all_embeddings
 
-    # ======================================================
-    # CHROMA STORE
-    # ======================================================
 
     async def _store_in_chroma(self, workspace_id, chunks, embeddings, log, collection_name: Optional[str] = None):
-
         if collection_name is None:
             collection_name = f"workspace_{workspace_id}"
         
-        client = chromadb.HttpClient(
-            host="chromadb",
-            port=8000
-        )
-
-        print("[RAG] ChromaDB heartbeat OK")
-
-        collection = client.get_or_create_collection(
-            name=collection_name
-        )
+        client = chromadb.HttpClient(host="chromadb", port=8000)
+        collection = client.get_or_create_collection(name=collection_name)
 
         ids = [f"{workspace_id}_{i}" for i in range(len(chunks))]
         texts = [c.page_content for c in chunks]
         metadatas = [c.metadata for c in chunks]
-
-        await log(f"Saving {len(chunks)} chunks in ChromaDB")
 
         collection.add(
             ids=ids,
@@ -220,156 +314,6 @@ class RagService:
             metadatas=metadatas,
             embeddings=embeddings
         )
-
-        print("[RAG] ChromaDB storage done")
-    
-    async def prepare_documentation(self, workspace_id: str, doc_path: Path):
-        """Indexiert eine einzelne Dokumentationsdatei (PDF/HTML)."""
-        print("!!!! START prepare_documentation !!!!")
-        async def log(msg: str):
-            await progress_service.publish(msg)
-        
-        await log("Dokumentation wird indexiert...")
-        
-        # PDF-Text extrahieren
-        try:
-            text = ""
-            with open(doc_path, "rb") as f:
-                reader = PyPDF2.PdfReader(f)
-                for page in reader.pages:
-                    text += page.extract_text() + "\n"
-            await log(f"PDF-Extraktion erfolgreich ({len(text)} Zeichen)")
-        except Exception as e:
-            await log(f"PDF-Extraktion fehlgeschlagen: {str(e)}")
-            # Fallback: Versuche Text-Datei
-            try:
-                text = doc_path.read_text(encoding="utf-8")
-                await log(f"Text-Datei erfolgreich gelesen ({len(text)} Zeichen)")
-            except Exception as e2:
-                await log(f"ERROR: Could not read document: {str(e2)}")
-                return
-        
-        if not text.strip():
-            await log("ERROR: No text extracted from document")
-            return
-        
-        await log(f"Dokumentation extrahiert ({len(text)} Zeichen)")
-        
-        splitter = RecursiveCharacterTextSplitter(
-            chunk_size=1500,
-            chunk_overlap=200
-        )
-        
-        docs = splitter.create_documents([text])
-        
-        # NEU: Metadaten befüllen, damit ChromaDB nicht meckert
-        for index, s in enumerate(docs):
-            s.metadata["file_path"] = str(doc_path.name)  # oder str(doc_path)
-            s.metadata["chunk_index"] = index
-            s.metadata["source"] = "documentation"
-            # Zeilennummern für den Chunk berechnen
-            chunk_content = s.page_content
-            
-            # Debug: Zeige den Chunk-Inhalt an
-            print(f"[RAG SERVICE] Dokumentation Chunk {index + 1}:")
-            print(f"[RAG SERVICE]   chunk_content length: {len(chunk_content)}")
-            print(f"[RAG SERVICE]   chunk_content preview (first 100 chars): {chunk_content[:100]}")
-            
-            # Finde den Chunk im Originaltext
-            start_pos = text.find(chunk_content)
-            print(f"[RAG SERVICE]   start_pos im Originaltext: {start_pos}")
-            
-        await log(f"{len(docs)} Chunks aus Dokumentation erstellt")
-        
-        # Embeddings
-        embeddings = await self._embed_in_batches(docs, log)
-        
-        # In ChromaDB speichern (in die separate Dokumentations-Collection)
-        await self._store_in_chroma(workspace_id, docs, embeddings, log, collection_name=f"workspace_{workspace_id}_doc")
-        
-        await log("Dokumentation erfolgreich indexiert!")
-        
-        await log("Dokumentation Stored")
-    
-    async def prepare_html_documentation(self, workspace_id: str, workspace_path: Path):
-        """Extrahiert Text aus crawled HTML-Dateien und indexiert sie in ChromaDB."""
-
-        async def log(msg: str):
-            await progress_service.publish(msg)
-        print("!!!! START prepare_html_documentation !!!!")
-        try:
-            print(f"[RAG] prepare_html_documentation called with workspace_path: {workspace_path}")
-            print(f"[RAG] workspace_path exists: {workspace_path.exists()}")
-            print(f"[RAG] workspace_path is_dir: {workspace_path.is_dir()}")
-            
-            # Liste alle Dateien im Verzeichnis auf
-            if workspace_path.exists() and workspace_path.is_dir():
-                all_files = list(workspace_path.glob("*"))
-                print(f"[RAG] Files in workspace_path: {[f.name for f in all_files]}")
-            
-            await log(f"[RAG] Start text extraction for workspace {workspace_id}")
-            
-            # FIX: Rekursive Suche nach HTML-Dateien
-            html_files = list(workspace_path.rglob("*.html"))
-            print(f"[RAG] Found {len(html_files)} HTML files in {workspace_path}")
-            if not html_files:
-                await log("[RAG] No HTML files found")
-                return
-            
-            await log(f"[RAG] HTML files found: {len(html_files)}")
-            
-            documents = []
-            for html_file in html_files:
-                try:
-                    html_content = html_file.read_text(encoding="utf-8")
-                    soup = BeautifulSoup(html_content, "html.parser")
-                    
-                    # Scripts und Styles entfernen
-                    for script in soup(["script", "style"]):
-                        script.decompose()
-                    
-                    text = soup.get_text(separator="\n", strip=True)
-                    if text:
-                        documents.append({
-                            "text": text,
-                            "path": str(html_file.relative_to(workspace_path)),
-                            "source": "html"
-                        })
-                except Exception as e:
-                    await log(f"[RAG] Fehler beim Lesen von {html_file}: {str(e)}")
-                    continue
-            
-            if not documents:
-                return
-            
-            # Chunking
-            splitter = RecursiveCharacterTextSplitter(chunk_size=1500, chunk_overlap=200)
-            chunks = []
-            for doc in documents:
-                text = doc["text"]
-                split_docs = splitter.create_documents([text])
-                for index, s in enumerate(split_docs):
-                    s.metadata["file_path"] = doc["path"]
-                    s.metadata["source"] = doc["source"]
-                    s.metadata["chunk_index"] = index
-                chunks.extend(split_docs)
-            
-            await log(f"[RAG] Chunks created: {len(chunks)}")
-            
-            # Nutzen der bestehenden RagService-Logik (inkl. Retries & Batches)
-            embeddings = await self._embed_in_batches(chunks, log)
-            await self._store_in_chroma(workspace_id, chunks, embeddings, log, collection_name=f"workspace_{workspace_id}_doc")
-            
-            print(f"[RAG] Documentation indexing completed for workspace {workspace_id}, stored in collection workspace_{workspace_id}_doc")
-            await log(f"[RAG] Documentation indexing completed for workspace {workspace_id}")
-            await log("RAG training completed")
-        except Exception as e:
-            print(f"[RAG] Error in prepare_html_documentation: {str(e)}")
-            import traceback
-            traceback_str = traceback.format_exc()
-            print(f"[RAG] Traceback: {traceback_str}")
-            await log(f"[RAG] Error in prepare_html_documentation: {str(e)}")
-            await log(f"[RAG] Traceback: {traceback_str}")
 
 
 rag_service = RagService()

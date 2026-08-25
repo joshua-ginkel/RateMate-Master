@@ -25,7 +25,10 @@ openinference-instrumentation-crewai
 openinference-instrumentation-langchain
 opentelemetry-instrumentation-fastapi
 
-PyPDF2
+# PDF, HTML & Data Parsing
+pdfplumber
+markdownify
+pyyaml
 
 # UMAP Visualization
 umap-learn

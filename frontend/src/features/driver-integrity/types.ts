@@ -1,4 +1,3 @@
-import type { ArchitectureDriver } from "../../components/ArchitectureDriversTable";
 
 export type DriverArea = "list" | "matrix"
 export type DriverColumn = "list" | "businessGoals" | "constraints" | "functionalRequirements" | "qualityRequirements";
@@ -6,33 +5,43 @@ export type Severity = "low" | "medium" | "high";
 export type IntegrityRating = "N/A" | "NO" | "PARTIAL" | "LARGE" | "FULL";
 export type AgentId = "architect" | "developer" | "customer";
 
+export type FindingType = "Deviations" | "Inconsistencies" | "Ambiguities";
+
+export interface Finding {
+  id: string;
+  driverId: string;
+  driverTitle: string;
+  description: string;
+  agentId: AgentId;
+  type: FindingType;
+  severity: Severity;
+  text: string;
+  // Two-factor assessment
+  severityScore?: number; // 1-4 for severity (1=fatal, 4=no problem)
+  balanceScore?: number;  // 1-4 for stakeholder balance (1=fatal disagreements, 4=full consensus)
+}
+
 export interface DriverTemplate {
-  driverName?: string;
-  driverId?: string;
-  steps?: string;
-  relatedDesignDecisions?: string;
-  prosAndOpportunities?: string;
-  consAndRisks?: string;
-  assumptionsAndQuantifications?: string;
-  tradeOffs?: string;
-  // Quality Attributes for Driver Template
-  qualityAttribute?: string;
-  stimulus?: string;
-  response?: string;
-  metric?: string;
-  threshold?: string;
-  rationale?: string;
-  // Additional fields for Quality Requirements
+  driverName: string;
+  driverId: string;
   status?: string;
   priority?: string;
   supporter?: string;
   sponsor?: string;
   author?: string;
   inspector?: string;
-  environment?: string;
+  environmentDescription?: string;
   environmentQuantification?: string;
+  stimulusDescription?: string;
   stimulusQuantification?: string;
+  responseDescription?: string;
   responseQuantification?: string;
+} 
+
+export interface ArchitectureDriver {
+  driverId: string;
+  driverName: string;
+  [key: string]: any;
 }
 
 export interface DriverCard {
@@ -50,16 +59,6 @@ export interface AgentProfile {
   name: string;
   goal: string;
   backstory: string;
-}
-
-export interface Finding {
-  id: string;
-  driverId: string;
-  driverTitle: string;
-  agentId: AgentId;
-  type: "Abweichung" | "Widerspruch" | "Mehrdeutigkeit";
-  severity: Severity;
-  text: string;
 }
 
 export interface JudgePatch {

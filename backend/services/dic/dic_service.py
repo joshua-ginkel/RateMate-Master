@@ -159,6 +159,60 @@ class DICService:
             traceback.print_exc(file=sys.stdout)
             raise ex
 
+    async def run_quality_check(self, workspace_id: str, quality_attributes: list, driver_templates: list | None = None) -> dict:
+        await self._log("Quality Check: POST-request received")
+        print(f"[DIC] Run quality check for workspace_id={workspace_id}, attributes={len(quality_attributes)}")
+        if driver_templates:
+            print(f"[DIC] Driver templates: {len(driver_templates)} templates received")
+
+        try:
+            # Execute the quality_check_crew
+            result = await self.crew_service.run_quality_check(
+                workspace_id=workspace_id,
+                requirements_list=quality_attributes,
+                driver_templates=driver_templates
+            )
+            
+            await self._log(f"Quality Check: Completed")
+            print(f"[DIC] Quality check completed")
+            
+            # Ensure the result has the correct structure
+            if not isinstance(result, dict):
+                result = {
+                    "driverIntegrity": [],
+                    "averageSeverity": 0.0,
+                    "averageBalance": 0.0,
+                    "integrityRating": "N/A"
+                }
+            
+            return result
+            
+        except Exception as ex:
+            await self._log(f"ERROR: Quality Check failed: {str(ex)}")
+            traceback.print_exc(file=sys.stdout)
+            raise ex
+
+    async def matrix_sort(self, workspace_id: str, drivers: list) -> list:
+        await self._log("Matrix Sort: POST-request received")
+        print(f"[DIC] Run matrix sort for workspace {workspace_id} | drivers={len(drivers)}")
+
+        try:
+            # Execute the matrix_sort_task
+            result = await self.crew_service.matrix_sort(
+                workspace_id=workspace_id,
+                drivers=drivers
+            )
+            
+            await self._log(f"Matrix Sort: Completed")
+            print(f"[DIC] Matrix sort completed")
+            
+            return result
+            
+        except Exception as ex:
+            await self._log(f"ERROR: Matrix Sort failed: {str(ex)}")
+            traceback.print_exc(file=sys.stdout)
+            raise ex
+
 
 # Instanziierung des DIC-Services
 dic_service = DICService()

@@ -1,4 +1,4 @@
-import { ArchitectureDriver } from "../components/ArchitectureDriversTable";
+import { ArchitectureDriver } from "../interfaces/ArchitectureDriver";
 import { ArchitectureDecision } from "../components/CollapsibleArchitectureDecisions";
 
 const API_BASE =
@@ -86,18 +86,6 @@ export async function simulateDIC(
   return response.json();
 }
 
-/* export async function getReport(
-  workspaceId: string
-) {
-  const response = await fetch(
-    `${API_BASE}/api/reports/${workspaceId}`
-  );
-
-  return response.json();
-} */
-
-// Ergänzung in api.ts
-
 export async function uploadWorkspaceFiles(workspaceId: string, docFile?: File, driversFile?: File) {
   const formData = new FormData();
   if (docFile) {
@@ -150,27 +138,6 @@ export interface DriverSolution {
   solutionAdequacy: "NO" | "PARTIAL" | "FULL";
   adequacyNotes: string;
 }
-
-/* xport async function evaluateDriverSolutions(workspaceId: string, stakeholders?: Array<{id: string, mode: string}>, driverIndex: number = 0, feedback?: string): Promise<{ driver_solutions: DriverSolution[], completed: boolean, current_driver_index: number, total_drivers: number }> {
-  const response = await fetch(`${API_BASE}/api/workspace/evaluate-driver-solutions/${workspaceId}`, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json"
-    },
-    body: JSON.stringify({
-      stakeholders,
-      driver_index: driverIndex,
-      feedback: feedback
-    })
-  });
-
-  if (!response.ok) {
-    const errorData = await response.json().catch(() => ({ detail: "Unbekannter Serverfehler" }));
-    throw new Error(errorData.detail || "Fehler bei der Treiber-Evaluierung.");
-  }
-
-  return response.json();
-} */
 
 /**
  * Liefert die EventSource für den Progress-Stream.
@@ -260,64 +227,31 @@ export async function getRepositoryRagOverview(workspaceId: string) {
   return response.json();
 }
 
-/* export async function generateDrivers(
-  workspaceId: string,
-  manualConcerns: { stakeholder: string; statement: string }[],
-  simulatedConcerns: { stakeholder: string; concerns: any[] }[]
-) {
-  const response = await fetch(`${API_BASE}/api/dic/generate-drivers`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      workspace_id: workspaceId,
-      manual_concerns: manualConcerns,
-      simulated_concerns: simulatedConcerns
-    })
-  });
-
+export async function getRagCounts(workspaceId: string) {
+  const response = await fetch(`${API_BASE}/api/workspace/rag-counts/${workspaceId}`);
+  
   if (!response.ok) {
-    const errorData = await response.json().catch(() => ({ detail: "Unbekannter Serverfehler" }));
-    throw new Error(errorData.detail || "Fehler bei der Treiber-Generierung.");
-  }
-
-  const data = await response.json();
-  
-  // Thought-Blöcke aus den Treibern entfernen (z.B. "Thought: I need to start by...", Code-Blöcke)
-  const cleanDrivers = (data.drivers || []).map((driver: any) => {
-    const cleanedDriver = { ...driver };
-    
-    // Hilfsfunktion zum Reinigen eines Textes
-    const cleanText = (text: string): string => {
-      if (!text) return text;
-      // Entfernt Thought-Zeilen
-      let cleaned = text.replace(/Thought:[^\n]*\n?/gi, "");
-      // Entfernt Code-Blöcke
-      cleaned = cleaned.replace(/```json[\s\S]*?```/g, "");
-      cleaned = cleaned.replace(/```[\s\S]*?```/g, "");
-      // Entfernt Zeilen, die mit Thought-Phrasen beginnen
-      cleaned = cleaned.replace(/^\s*(I need to|Let me|I'll|First|Second|Next|STEP \d+:)[^\n]*\n?/gm, "");
-      // Entfernt Zeilen, die mit "MEDIUM" oder anderen Prioritäten beginnen
-      cleaned = cleaned.replace(/^(HIGH|MEDIUM|LOW)[^\n]*\n?/gm, "");
-      // Entfernt leere Zeilen am Anfang und Ende
-      cleaned = cleaned.trim();
-      return cleaned;
+    return {
+      total_chunk_count: 0
     };
-    
-    if (cleanedDriver.description) {
-      cleanedDriver.description = cleanText(cleanedDriver.description);
-    }
-    if (cleanedDriver.name) {
-      cleanedDriver.name = cleanText(cleanedDriver.name);
-    }
-    if (cleanedDriver.priority) {
-      cleanedDriver.priority = cleanText(cleanedDriver.priority);
-    }
-    
-    return cleanedDriver;
-  });
+  }
   
-  return cleanDrivers;
-} */
+  return response.json();
+}
+
+export async function getRagChunks(workspaceId: string, limit: number = 10, offset: number = 0) {
+  const response = await fetch(`${API_BASE}/api/workspace/rag-chunks/${workspaceId}?limit=${limit}&offset=${offset}`);
+  
+  if (!response.ok) {
+    return {
+      workspace_id: workspaceId,
+      total: 0,
+      chunks: []
+    };
+  }
+  
+  return response.json();
+}
 
 export async function updateArchitectureDrivers(
   workspaceId: string,
@@ -365,18 +299,6 @@ export async function updateArchitectureDrivers(
   return data.drivers || [];
 }
 
-/* // SAC - URL-basiertes Crawling
-export async function crawlDocumentUrl(workspaceId: string, url: string) {
-  const response = await fetch(`${API_BASE}/api/workspace/fetch-multi-page/${workspaceId}?url=${encodeURIComponent(url)}`);
-  
-  if (!response.ok) {
-    const errorData = await response.json().catch(() => ({ detail: "Unbekannter Serverfehler" }));
-    throw new Error(errorData.detail || "Crawling fehlgeschlagen.");
-  }
-  
-  return response.json();
-} */
-/* 
 // Chat-Endpunkt
 export interface ChatRequest {
   question: string;
@@ -384,9 +306,9 @@ export interface ChatRequest {
 
 export interface ChatResponse {
   answer: string;
-} */
+}
 
-/* export async function chat(workspaceId: string, question: string): Promise<ChatResponse> {
+export async function chat(workspaceId: string, question: string): Promise<ChatResponse> {
   const response = await fetch(`${API_BASE}/api/workspace/chat/${workspaceId}`, {
     method: "POST",
     headers: {
@@ -401,10 +323,22 @@ export interface ChatResponse {
   }
 
   return response.json();
-} */
+}
+
+export async function indexDocumentationUrl(workspaceId: string, url: string) {
+  const response = await fetch(`${API_BASE}/api/workspace/index-url/${workspaceId}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ url }),
+  });
+  if (!response.ok) {
+    throw new Error(`Fehler bei HTML-Indizierung: ${response.statusText}`);
+  }
+  return response.json();
+}
 
 // UMAP Visualization
-export interface UMAPPoint {
+/* export interface UMAPPoint {
   id: string;
   x: number;
   y: number;
@@ -430,6 +364,7 @@ export async function getUMAPVisualization(workspaceId: string, n_neighbors: num
   
   return response.json();
 }
+*/
 
 export interface IndexingStatusResponse {
   workspace_id: string;

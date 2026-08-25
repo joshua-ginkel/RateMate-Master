@@ -1,13 +1,10 @@
-import os
-import json
-from typing import Any, List
+from typing import List
 from pydantic import BaseModel, Field, field_validator
 
 from crewai import Agent, Crew, Process, Task
 from crewai.project import CrewBase, agent, task
 
-from tools.local_repo_tools import LocalListFilesTool, LocalReadFileTool
-from tools.rag_search_tool import RagSearchTool
+from tools.rag_search_tool import RagSearchTool, ListDocumentationPagesTool, ReadDocumentationPageTool
 from modelRegistry import get_text_llm
 
 
@@ -23,85 +20,73 @@ llm = get_text_llm()
 
 class ArchitectureDriverSchema(BaseModel):
     driverName: str = Field(
-        ...,
+        "",
         description="Short, concise name of the quality driver."
     )
     driverId: str = Field(
-        ...,
+        "",
         description="Unique identifier using 'AD.[NUMBER].[CATEGORY]'."
     )
-
     status: str = Field(
         "Draft",
-        description="Current status, e.g., 'Draft' or 'Realized'."
-    )
-    supporter: str = Field(
-        "",
-        description="Supporting role for the driver; may be filled in later by a human."
-    )
-    sponsor: str = Field(
-        "",
-        description="Financially responsible role for the driver; may be filled in later by a human."
-    )
-    author: str = Field(
-        "",
-        description="Person who wrote the driver; may be filled in later by a human."
-    )
-    inspector: str = Field(
-        "",
-        description="Person who assessed the architecture against this driver; may be filled in later by a human."
+        description="Current status of the driver (e.g. 'Draft', 'Realized')."
     )
     priority: str = Field(
         "Medium",
-        description="Priority level: 'High', 'Medium', or 'Low'."
+        description="Priority level (e.g. 'High', 'Medium', 'Low')."
+    )
+    
+    # Responsibilities
+    supporter: str = Field(
+        "",
+        description="Person or role supporting the driver."
+    )
+    sponsor: str = Field(
+        "",
+        description="Sponsor of the driver."
+    )
+    author: str = Field(
+        "",
+        description="Author who created the driver."
+    )
+    inspector: str = Field(
+        "",
+        description="Inspector reviewing the driver."
     )
 
-    # Quality Attribute Scenario fields.
-    # These are optional during the intermediate transformation steps.
-    environment: str = Field(
+    # Description & Quantification (Environment, Stimulus, Response)
+    environmentDescription: str = Field(
         "",
-        description="Detailed text describing the system state during the scenario."
+        description="Description of the environment conditions."
     )
     environmentQuantification: str = Field(
         "",
-        description="Concrete metrics/conditions for the environment."
+        description="Quantification / metrics for the environment."
     )
-    stimulus: str = Field(
+    stimulusDescription: str = Field(
         "",
-        description="What triggers the quality attribute scenario."
+        description="Description of the stimulus causing the response."
     )
     stimulusQuantification: str = Field(
         "",
-        description="Metrics for the stimulus if applicable."
+        description="Quantification / metrics for the stimulus."
     )
-    response: str = Field(
+    responseDescription: str = Field(
         "",
-        description="How the system is expected to react."
+        description="Description of the expected system response."
     )
     responseQuantification: str = Field(
         "",
-        description="Measurable target metrics."
+        description="Quantification / metrics for the response."
     )
 
-    # Intermediate representation used by the Driver Integrity workflow.
-    qualityGoal: str = Field(
-        "",
-        description="Original quality goal, if available."
-    )
-    scenario: str = Field(
-        "",
-        description="Scenario or additional requirement context."
-    )
-    description: str = Field(
-        "",
-        description="Free-text description of the architecture driver or requirement."
-    )
+    # Workflow Column
     column: str = Field(
         "list",
         description=(
             "Current workflow column. Allowed values are "
             "'list', 'businessGoals', 'functionalRequirements', "
-            "or 'qualityRequirements'."
+            "'qualityRequirements', or 'constraints'."
         )
     )
 
@@ -110,59 +95,27 @@ class ArchitectureDriverListSchema(BaseModel):
         default_factory=list,
         description="The complete list of formatted architecture drivers."
     )
+    
+class DriverIntegrityFinding(BaseModel):
+    driverId: str = Field(..., description="ID des Architektur-Treibers")
+    driverName: str = Field(..., description="Name des Architektur-Treibers")
+    deviations: List[str] = Field(default_factory=list, description="Liste von Abweichungen für diesen Driver")
+    inconsistencies: List[str] = Field(default_factory=list, description="Liste von Inkonsistenzen für diesen Driver")
+    ambiguities: List[str] = Field(default_factory=list, description="Liste von Mehrdeutigkeiten für diesen Driver")
+    severity: int = Field(default=1, ge=0, le=4, description="Severity Score von 0 (nicht bewertet) bis 4 (kein Problem)")
+    balance: int = Field(default=1, ge=0, le=4, description="Balance Score von 0 (nicht bewertet) bis 4 (kein Problem)")
+    agentOpinions: List[str] = Field(default_factory=list, description="Meinungen aller Agenten zur Balance-Bewertung")
 
-
-class DriverSolutionTemplate(BaseModel):
-    driverName: str = Field(..., description="Name of the architecture driver")
-    driverId: str = Field(..., description="Unique ID of the driver")
-    steps: List[str] = Field(default_factory=list, description="Sequence of steps to solve the driver")
-    relatedDesignDecisions: List[str] = Field(default_factory=list, description="Related design decisions")
-    prosOpportunities: List[str] = Field(default_factory=list, description="Pros and opportunities")
-    consRisks: List[str] = Field(default_factory=list, description="Cons and risks")
-    assumptionsQuantifications: List[str] = Field(default_factory=list, description="Assumptions and quantifications")
-    tradeOffs: List[str] = Field(default_factory=list, description="Trade-offs")
-    relevantCodePassages: List[str] = Field(default_factory=list, description="Relevant code passages supporting the solution")
-    solutionAdequacy: str = Field(..., description="Rating: 'NO', 'PARTIAL', or 'FULL' Solution Adequacy")
-    adequacyNotes: str = Field(..., description="Rationale for the rating")
+class QualityReportSchema(BaseModel):
+    driverIntegrity: List[DriverIntegrityFinding] = Field(default_factory=list, description="Integritätsbewertung für jeden Driver")
+    averageSeverity: float = Field(..., description="Durchschnittlicher Severity Score")
+    averageBalance: float = Field(..., description="Durchschnittlicher Balance Score")
+    integrityRating: str = Field(..., description="Gesamtbewertung: 'N/A', 'NO', 'PARTIAL', 'LARGE' oder 'FULL'")
 
 
 # -------------------------
 # MASTER CREW MANAGER
 # -------------------------
-class DriverSolutionListSchema(BaseModel):
-    driver_solutions: List[DriverSolutionTemplate] = Field(
-        default_factory=list,
-        description="Die vollständige Liste der Driver Solution Templates mit Solution Adequacy Bewertungen."
-    )
-
-
-class ArchitectureDecision(BaseModel):
-    decisionId: str = Field(..., description="Eindeutige ID der Entscheidung (Format: DEC.[NR])")
-    title: str = Field(..., description="Kurzer Titel der Entscheidung")
-    description: str = Field(..., description="Detaillierte Beschreibung der Entscheidung")
-    context: str = Field(..., description="Kontext und Gründe für die Entscheidung")
-    consequences: str = Field(..., description="Folgen und Auswirkungen der Entscheidung")
-    mermaidDiagram: str = Field(default="", description="Mermaid-Diagramm zur visuellen Darstellung der Entscheidung")
-    relevantCodePassages: List[str] = Field(default_factory=list, description="Relevante Codepassagen mit Dateipfad")
-    relevantDocumentation: List[str] = Field(default_factory=list, description="Relevante Dokumentationsstellen mit URL/Seitenname")
-
-    @field_validator('title', 'description', 'context', 'consequences', mode='before')
-    @classmethod
-    def force_string(cls, value: Any) -> str:
-        if isinstance(value, list):
-            # Verbindet die Elemente der Liste zu einem einzigen String
-            return " | ".join(str(x) for x in value)
-        if value is None:
-            return ""
-        return str(value)
-    
-
-class ArchitectureDecisionListSchema(BaseModel):
-    decisions: List[ArchitectureDecision] = Field(
-        default_factory=list,
-        description="Die vollständige Liste der identifizierten Architektur-Entscheidungen."
-    )
-
 
 @CrewBase
 class AppCrewManager:
@@ -178,16 +131,70 @@ class AppCrewManager:
     # AGENTS
     # ==========================
     @agent
-    def architect(self) -> Agent:
-        return Agent(config=self.agents_config["architect"], verbose=True, llm=llm, tools=[RagSearchTool(), LocalListFilesTool(), LocalReadFileTool()]) # type: ignore
+    def architect(self, workspace_id: str = "") -> Agent:
+        rag_tool = RagSearchTool()
+        rag_tool.workspace_id = workspace_id
+        
+        list_tool = ListDocumentationPagesTool()
+        list_tool.workspace_id = workspace_id
+        
+        read_tool = ReadDocumentationPageTool()
+        read_tool.workspace_id = workspace_id
+        
+        return Agent(
+            config=self.agents_config["architect"],  # type: ignore
+            verbose=True, 
+            llm=llm, 
+            tools=[
+                rag_tool,
+                list_tool,
+                read_tool
+            ]
+        ) # type: ignore
 
     @agent
-    def developer(self) -> Agent:
-        return Agent(config=self.agents_config["developer"], verbose=True, llm=llm, tools=[RagSearchTool(), LocalListFilesTool(), LocalReadFileTool()]) # type: ignore
+    def developer(self, workspace_id: str = "") -> Agent:
+        rag_tool = RagSearchTool()
+        rag_tool.workspace_id = workspace_id
+        
+        list_tool = ListDocumentationPagesTool()
+        list_tool.workspace_id = workspace_id
+        
+        read_tool = ReadDocumentationPageTool()
+        read_tool.workspace_id = workspace_id
+        
+        return Agent(
+            config=self.agents_config["developer"],  # type: ignore
+            verbose=True, 
+            llm=llm, 
+            tools=[
+                rag_tool,
+                list_tool,
+                read_tool
+            ]
+        ) # type: ignore
 
     @agent
-    def customer(self) -> Agent:
-        return Agent(config=self.agents_config["customer"], verbose=True, llm=llm, tools=[RagSearchTool(), LocalListFilesTool(), LocalReadFileTool()]) # type: ignore
+    def customer(self, workspace_id: str = "") -> Agent:
+        rag_tool = RagSearchTool()
+        rag_tool.workspace_id = workspace_id
+        
+        list_tool = ListDocumentationPagesTool()
+        list_tool.workspace_id = workspace_id
+        
+        read_tool = ReadDocumentationPageTool()
+        read_tool.workspace_id = workspace_id
+        
+        return Agent(
+            config=self.agents_config["customer"],  # type: ignore
+            verbose=True, 
+            llm=llm, 
+            tools=[
+                rag_tool,
+                list_tool,
+                read_tool
+            ]
+        ) # type: ignore
 
     @agent
     def transformer_agent(self) -> Agent:
@@ -200,10 +207,10 @@ class AppCrewManager:
     # ==========================
     # TASKS: DIC
     # ==========================
-
+    """ 
     @task
     def transform_task(self) -> Task:
-        return Task(config=self.tasks_config["transform_task"]) # type: ignore
+        return Task(config=self.tasks_config["transform_task"]) # type: ignore """
 
     @task
     def transform_business_goals_task(self) -> Task:
@@ -211,70 +218,61 @@ class AppCrewManager:
 
     @task
     def transform_quality_attributes_to_driver_template_task(self) -> Task:
-        return Task(config=self.tasks_config["transform_quality_attributes_to_driver_template_task"]) # type: ignore
+        return Task(
+            config=self.tasks_config["transform_quality_attributes_to_driver_template_task"], # type: ignore
+            output_pydantic=ArchitectureDriverListSchema
+            )
+
+    @task
+    def matrix_sort_task(self) -> Task:
+        return Task(config=self.tasks_config["matrix_sort_task"]) # type: ignore
+
+    @task
+    def check_quality_requirements_task(self) -> Task:
+        return Task(
+                    config=self.tasks_config["check_quality_requirements_task"], # type: ignore
+                    output_pydantic=QualityReportSchema
+                    )
 
     @task
     def judge_task(self) -> Task:
-        return Task(config=self.tasks_config["judge_task"], output_pydantic=ArchitectureDriverListSchema) # type: ignore
+        return Task(config=self.tasks_config["judge_task"], output_pydantic=QualityReportSchema) # type: ignore
 
 
     # ==========================
     # FLOWS (Unsere Crews)
     # ==========================
 
-    def simulation_crew(self) -> Crew:
-        """Sammelt initiale Bedenken der Stakeholder auf Code-Ebene (DIC Step 1)."""
+    def quality_check_crew(self, workspace_id: str = "") -> Crew:
+        """Checks quality requirements involving Architect, Dev, Customer & Judge."""
         return Crew(  # type: ignore
-            agents=[self.architect(), # type: ignore
-                    self.developer(), # type: ignore
-                    self.customer()], # type: ignore
-            tasks=[self.collect_doubts_architecture_task(), # type: ignore
-                   self.collect_doubts_implementation_task(), # type: ignore
-                   self.collect_doubts_project_task()], # type: ignore
-            process=Process.sequential,  # type: ignore
-            verbose=True  # type: ignore
-        )
-
-    def driver_crew(self) -> Crew:
-        """Übersetzt und filtert Bedenken in Architekturtreiber (DIC Step 2)."""
-        return Crew(  # type: ignore
-            agents=[self.transformer_agent(), # type: ignore
-                    self.judge_agent()], # type: ignore
-            tasks=[self.transform_task(), # type: ignore
-                   self.judge_task()], # type: ignore
+            agents=[
+                self.architect(workspace_id),  # type: ignore
+                self.developer(workspace_id),  # type: ignore
+                self.customer(workspace_id),   # type: ignore
+                self.judge_agent()             # type: ignore
+            ],
+            tasks=[
+                self.check_quality_requirements_task(),  # type: ignore
+                self.judge_task()                         # type: ignore
+            ],
             process=Process.sequential,  # type: ignore
             verbose=True  # type: ignore
         )
 
     def adequacy_crew(self) -> Crew:
-        """Prüft die Eignung der Architektur/Implementierung anhand der Treiber & System-Doku."""
+        """Checks the suitability of the architecture/implementation based on drivers & system documentation."""
         return Crew(  # type: ignore
-            agents=[self.architect(), # type: ignore
-                    self.developer(), # type: ignore
-                    self.customer()], # type: ignore
-            tasks=[self.evaluate_architecture_adequacy_task(), # type: ignore
-                   self.evaluate_implementation_adequacy_task(), # type: ignore
-                   self.evaluate_project_adequacy_task()], # type: ignore
-            process=Process.sequential,  # type: ignore
-            verbose=True  # type: ignore
-        )
-
-    def driver_solutions_crew(self) -> Crew:
-        """Iterative Evaluation der Architekturtreiber nach Priorität mit Driver Solution Templates (SAC Steps 3-6)."""
-        return Crew(  # type: ignore
-            agents=[self.architect(), # type: ignore
-                    self.developer(), # type: ignore
-                    self.customer()], # type: ignore
-            tasks=[self.evaluate_driver_solutions_task()], # type: ignore
-            process=Process.sequential,  # type: ignore
-            verbose=True  # type: ignore
-        )
-
-    def architecture_decisions_crew(self) -> Crew:
-        """Identifiziert Architektur-Entscheidungen im System (SAC Step 0 - Vorbereitung)."""
-        return Crew(  # type: ignore
-            agents=[self.architect()], # type: ignore
-            tasks=[self.identify_architecture_decisions_task()], # type: ignore
+            agents=[
+                self.architect(),  # type: ignore
+                self.developer(),  # type: ignore
+                self.customer()    # type: ignore
+            ],
+            tasks=[
+                self.evaluate_architecture_adequacy_task(),   # type: ignore
+                self.evaluate_implementation_adequacy_task(), # type: ignore
+                self.evaluate_project_adequacy_task()         # type: ignore
+            ],
             process=Process.sequential,  # type: ignore
             verbose=True  # type: ignore
         )

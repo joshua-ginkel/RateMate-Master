@@ -1,5 +1,7 @@
+import json
 import os
 import traceback
+import chromadb
 from fastapi import APIRouter, Query, UploadFile, File, HTTPException, BackgroundTasks, Request
 from fastapi.responses import FileResponse, JSONResponse, Response
 from pydantic import BaseModel
@@ -14,11 +16,6 @@ router = APIRouter(
     prefix="/api/workspace",
     tags=["Workspace"]
 )
-
-class StakeholderMode(BaseModel):
-    id: str
-    mode: str
-
 
 @router.post("/upload/{workspace_id}")
 async def upload_workspace_files(
@@ -45,45 +42,6 @@ async def upload_workspace_files(
     except Exception as e:
         print(f"[Workspace] Upload failed: {str(e)}")
         raise HTTPException(status_code=500, detail=f"Upload fehlgeschlagen: {str(e)}")
-
-
-
-
-class DriverEvaluationRequest(BaseModel):
-    stakeholders: Optional[List[StakeholderMode]] = None
-    driver_index: int = 0
-    feedback: Optional[str] = None
-
-
-""" @router.post("/evaluate-driver-solutions/{workspace_id}")
-async def evaluate_driver_solutions(
-    workspace_id: str, 
-    request: DriverEvaluationRequest = Body(...)
-):
-    ""Iterative Evaluation der Architekturtreiber nach Priorität.""
-    print("\n" + "="*80)
-    print(f"[WORKSPACE] evaluate_driver_solutions START")
-    print(f"[WORKSPACE] workspace_id: {workspace_id}")
-    print(f"[WORKSPACE] driver_index: {request.driver_index}")
-    print(f"[WORKSPACE] feedback: {request.feedback}")
-    print(f"[WORKSPACE] stakeholders: {request.stakeholders}")
-    print("="*80)
-    
-    try:
-        print(f"[WORKSPACE] Calling dic_service.evaluate_driver_solutions...")
-        results = await dic_service.evaluate_driver_solutions(workspace_id, request.stakeholders, request.driver_index, request.feedback)
-        print(f"[WORKSPACE] Results received: {len(results.get('driver_solutions', []))} solutions")
-        print(f"[WORKSPACE] completed: {results.get('completed')}")
-        print(f"[WORKSPACE] current_driver_index: {results.get('current_driver_index')}")
-        print(f"[WORKSPACE] total_drivers: {results.get('total_drivers')}")
-        print("="*80 + "\n")
-        return results
-    except Exception as e:
-        print("\n" + "="*50 + " CRITICAL BACKEND ERROR " + "="*50)
-        traceback.print_exc()
-        print("="*124 + "\n")
-        raise HTTPException(status_code=500, detail=f"Driver evaluation failed: {str(e)}") """
-
 
 @router.get("/document/{workspace_id}")
 @router.head("/document/{workspace_id}", include_in_schema=False)
@@ -135,22 +93,147 @@ class QualityAttributesToDriverTemplateRequest(BaseModel):
     workspace_id: str
     quality_requirements: list
 
-
 @router.post("/transform-templates")
 async def transform_quality_attributes_to_driver_template(request: QualityAttributesToDriverTemplateRequest):
     """
     Transformiert Quality Attributes ins Driver Template.
     """
     try:
-        result = await dic_service.transform_quality_attributes_to_driver_template(
+        raw_result = await dic_service.transform_quality_attributes_to_driver_template(
             workspace_id=request.workspace_id,
             quality_requirements=request.quality_requirements
         )
+
+        # 1. Wenn es bereits eine Liste oder ein Dict ist
+        if isinstance(raw_result, (list, dict)):
+            transformed_drivers = raw_result
+
+        # 2. Wenn es ein String ist (JSON)
+        elif isinstance(raw_result, str):
+            try:
+                transformed_drivers = json.loads(raw_result)
+            except json.JSONDecodeError:
+                transformed_drivers = raw_result
+
+        # 3. Wenn es ein CrewOutput oder Pydantic-Modell ist (dynamischer Zugriff via getattr)
+        else:
+            pydantic_obj = getattr(raw_result, "pydantic", raw_result)
+            model_dump_fn = getattr(pydantic_obj, "model_dump", None)
+
+            if callable(model_dump_fn):
+                dump = model_dump_fn()
+                transformed_drivers = dump.get("drivers", dump) if isinstance(dump, dict) else dump
+            else:
+                transformed_drivers = str(raw_result)
+
         return {
             "workspace_id": request.workspace_id,
-            "transformed_drivers": result
+            "transformed_drivers": transformed_drivers
         }
+
     except FileNotFoundError as ex:
         raise HTTPException(status_code=404, detail=str(ex))
     except Exception as ex:
-        raise HTTPException(status_code=500, detail=str(ex))
+        raise HTTPException(
+            status_code=500, 
+            detail=f"Fehler bei der Transformation: {str(ex)}"
+        )
+
+class DocumentationUrlRequest(BaseModel):
+    url: str
+
+@router.post("/index-url/{workspace_id}")
+async def index_documentation_url(
+    workspace_id: str,
+    request: DocumentationUrlRequest,
+    background_tasks: BackgroundTasks
+):
+    """Startet die Indizierung einer HTML-Dokumentation via URL im Hintergrund."""
+    # Validate URL format
+    if not request.url.startswith(("http://", "https://")):
+        raise HTTPException(status_code=400, detail="Ungültige URL. Die URL muss mit 'http://' oder 'https://' beginnen.")
+    
+    background_tasks.add_task(rag_service.prepare_html_url_documentation, workspace_id, request.url)
+    return {"status": "processing", "url": request.url}
+
+@router.get("/rag-counts/{workspace_id}")
+async def get_rag_counts(workspace_id: str):
+    """Gibt die Gesamtanzahl der Chunks in den RAG-Collections zurück."""
+    try:        
+        client = chromadb.HttpClient(
+            host="chromadb",
+            port=8000
+        )
+        
+        repository_count = 0
+        try:
+            repo_collection = client.get_collection(name=f"workspace_{workspace_id}")
+            repository_count = repo_collection.count()
+        except Exception:
+            pass
+        
+        documentation_count = 0
+        try:
+            doc_collection = client.get_collection(name=f"workspace_{workspace_id}_doc")
+            documentation_count = doc_collection.count()
+        except Exception:
+            pass
+        
+        return {
+            "total_chunk_count": repository_count + documentation_count
+        }
+    except Exception as e:
+        print(f"[RAG Counts] Error: {str(e)}")
+        raise HTTPException(status_code=500, detail=f"Fehler beim Abrufen der RAG-Chunks: {str(e)}")
+
+
+@router.get("/rag-chunks/{workspace_id}")
+async def get_rag_chunks(workspace_id: str, limit: int = 10, offset: int = 0):
+    """Gibt die Chunk-Details aus der Dokumentations-Collection zurück."""
+    try:
+        client = chromadb.HttpClient(
+            host="chromadb",
+            port=8000
+        )
+        
+        try:
+            doc_collection = client.get_collection(name=f"workspace_{workspace_id}_doc")
+            
+            # Alle Chunks abrufen mit Metadaten
+            results = doc_collection.get(
+                include=["documents", "metadatas"]
+            )
+            
+            docs = results.get("documents") or []
+            metadatas = results.get("metadatas") or []
+
+            chunks = []
+            for i, (doc, metadata) in enumerate(zip(docs, metadatas)):
+                chunks.append({
+                    "index": i,
+                    "content": doc,
+                    "metadata": metadata
+                })  
+                # Pagination anwenden
+                total = len(chunks)
+                paginated_chunks = chunks[offset:offset + limit]
+            
+            return {
+                "workspace_id": workspace_id,
+                "total": total,
+                "limit": limit,
+                "offset": offset,
+                "chunks": paginated_chunks
+            }
+        except Exception as e:
+            # Collection existiert nicht
+            return {
+                "workspace_id": workspace_id,
+                "total": 0,
+                "limit": limit,
+                "offset": offset,
+                "chunks": []
+            }
+    except Exception as e:
+        print(f"[RAG Chunks] Error: {str(e)}")
+        raise HTTPException(status_code=500, detail=f"Fehler beim Abrufen der RAG-Chunks: {str(e)}")

@@ -4,54 +4,56 @@ import {
   getWorkspaceDrivers,
   updateArchitectureDrivers,
   uploadWorkspaceFiles,
+  getRagCounts,
+  getRagChunks,
+  chat,
 } from "./services/api";
+import { indexDocumentationUrl } from "./services/api"; // NEU
 import {
-  AgentSelection,
   DriverList,
   DriverMatrix,
-  FindingsPanel,
-  IntegrityRatingPanel,
   SectionCard,
   UploadTile,
 } from "./features/driver-integrity/components";
 import { styles } from "./features/driver-integrity/styles";
 import type { AgentId, DriverCard, DriverColumn, Finding, IntegrityRating } from "./features/driver-integrity/types";
-import { backendToCard, cardToBackend } from "./features/driver-integrity/utils";
-import { askTransformerForQualityTemplates, transformBusinessGoalsToRequirements } from "./features/driver-integrity/agentApi";
+import { backendToCard, cardToBackend, calculateSeverityScore, calculateBalanceScore, determineIntegrityRating } from "./features/driver-integrity/utils";
+import { askTransformerForQualityTemplates, transformBusinessGoalsToRequirements, runQualityCheck as runQualityCheckApi, runMatrixSort } from "./features/driver-integrity/agentApi";
+import { QualityReportPanel } from "./components/QualityReportPanel";
 
 function App() {
   const [workspaceId, setWorkspaceId] = useState<string>("");
   const [driversFile, setDriversFile] = useState<File | null>(null);
-  const [documentationFile, setDocumentationFile] = useState<File | null>(null);
+  const [documentationUrl, setDocumentationUrl] = useState<string>(""); // NEU: URL State statt File
 
   const [cards, setCards] = useState<DriverCard[]>([]);
   const [draggingCardId, setDraggingCardId] = useState<string | null>(null);
 
-  const [selectedAgents, setSelectedAgents] = useState<AgentId[]>([]);
   const [findings, setFindings] = useState<Finding[]>([]);
-/*   const [judgeInsights, setJudgeInsights] = useState<JudgeInsight[]>([]);
-  const [judgePatches, setJudgePatches] = useState<JudgePatch[]>([]); */
   const [hasJudgeRun, setHasJudgeRun] = useState(false);
   const [integrityRating, setIntegrityRating] = useState<IntegrityRating>("N/A");
+  const [ragCount, setRagCount] = useState(0);
+  const [ragChunks, setRagChunks] = useState<Array<{
+    index: number;
+    content: string;
+    metadata: any;
+  }>>([]);
+  const [ragChunksTotal, setRagChunksTotal] = useState(0);
+  const [selectedChunk, setSelectedChunk] = useState<{
+    index: number;
+    content: string;
+    metadata: any;
+  } | null>(null);
+  const [showAllChunks, setShowAllChunks] = useState(false);
+  const [allChunks, setAllChunks] = useState<Array<{
+    index: number;
+    content: string;
+    metadata: any;
+  }>>([]);
 
-  const [status, setStatus] = useState("Bereit.");
+  const [status, setStatus] = useState("Ready.");
   const [busy, setBusy] = useState(false);
 
-  const severityStats = useMemo(() => {
-    return {
-      high: findings.filter((item) => item.severity === "high").length,
-      medium: findings.filter((item) => item.severity === "medium").length,
-      low: findings.filter((item) => item.severity === "low").length,
-    };
-  }, [findings]);
-
-  const ensureWorkspace = (): boolean => {
-    if (!workspaceId) {
-      setStatus("Bitte laden Sie zuerst die Driver-Datei hoch.");
-      return false;
-    }
-    return true;
-  };
 
   const persistCards = async (nextCards: DriverCard[]) => {
     if (!workspaceId) return;
@@ -63,10 +65,7 @@ function App() {
       );
     } catch (error) {
       console.warn("Failed to persist cards:", error);
-
-      setStatus(
-        `Warnung: Driver konnten nicht gespeichert werden: ${String(error)}`
-      );
+      setStatus(`Warning: Drivers could not be saved: ${String(error)}`);
     }
   };
 
@@ -75,10 +74,58 @@ function App() {
 
   const resetReviewState = () => {
     setFindings([]);
-/*     setJudgeInsights([]);
-    setJudgePatches([]); */
     setHasJudgeRun(false);
     setIntegrityRating("N/A");
+  };
+
+  const loadRagCounts = async (workspaceId: string) => {
+    try {
+      const counts = await getRagCounts(workspaceId);
+      setRagCount(counts.total_chunk_count || 0);
+
+      const chunksData = await getRagChunks(workspaceId, 10, 0);
+      setRagChunks(chunksData.chunks || []);
+      setRagChunksTotal(chunksData.total || 0);
+    } catch (error) {
+      console.warn("Failed to load RAG counts:", error);
+    }
+  };
+
+  const loadAllChunks = async (workspaceId: string) => {
+    try {
+      const counts = await getRagCounts(workspaceId);
+      const total = counts.total_chunk_count || 0;
+
+      if (total === 0) return;
+
+      // Alle Chunks in einem Batch laden (limit = total)
+      const chunksData = await getRagChunks(workspaceId, total, 0);
+      setAllChunks(chunksData.chunks || []);
+    } catch (error) {
+      console.warn("Failed to load all chunks:", error);
+    }
+  };
+
+
+  const handleMatrixSort = async () => {
+    console.log("HANDLE MATRIX SORT!");
+    if (cards.length === 0) return;
+
+    setBusy(true);
+    setStatus("Running matrix sort...");
+
+    try {
+      const sortedCards = await runMatrixSort(workspaceId, cards);
+      console.log("KAM AN!!!");
+      setCards(sortedCards);
+      await persistCards(sortedCards);
+      setStatus("Drivers have been successfully sorted.");
+    } catch (error) {
+      console.error("Sortierfehler:", error);
+      setStatus("Error during sorting.");
+    } finally {
+      setBusy(false);
+    }
   };
 
   const onDragStart = (event: DragEvent<HTMLElement>, cardId: string) => {
@@ -93,26 +140,16 @@ function App() {
     event.preventDefault();
     if (!draggingCardId) return;
 
-    // Card aus dem einzigen State finden
     const card = cards.find((c) => c.id === draggingCardId);
-    if (!card) return;
-
-    // Wenn die Card bereits in der Ziel-Spalte ist, nichts tun
-    if (card.column === toColumn) {
+    if (!card || card.column === toColumn) {
       setDraggingCardId(null);
       return;
     }
 
-    // Card aktualisieren
     const updatedCard = { ...card, column: toColumn };
-
-    // Card im State aktualisieren
-    const updatedCards = cards.map((c) =>
-      c.id === draggingCardId ? updatedCard : c
-    );
+    const updatedCards = cards.map((c) => (c.id === draggingCardId ? updatedCard : c));
     setCards(updatedCards);
     persistCards(updatedCards);
-
     setDraggingCardId(null);
   };
 
@@ -125,14 +162,9 @@ function App() {
     persistCards(cards.map((c) => (c.id === driverId ? { ...c, template: updatedTemplate } : c)));
   };
 
-
-
-
-
   const onDriversUpload = async (file: File) => {
     if (!file) return;
 
-    // Generiere Workspace-ID, wenn noch nicht vorhanden
     let currentWorkspaceId = workspaceId;
     if (!currentWorkspaceId) {
       currentWorkspaceId = `ws_${Date.now()}_${Math.random().toString(36).substring(2, 15)}`;
@@ -140,41 +172,66 @@ function App() {
     }
 
     setBusy(true);
-    setStatus("Lade Driver-JSON hoch...");
+    setStatus("Uploading driver JSON...");
 
     try {
       await uploadWorkspaceFiles(currentWorkspaceId, undefined, file);
       const mapped = (await getWorkspaceDrivers(currentWorkspaceId)).map((driver) => backendToCard(driver, "list"));
-      console.log("Upload result:", mapped.length, "drivers", mapped);
       setCards(mapped);
       resetReviewState();
-      setStatus(`${mapped.length} Driver importiert.`);
+      setStatus(`Imported ${mapped.length} drivers.`);
+      await loadRagCounts(currentWorkspaceId);
     } catch (error) {
-      setStatus(`Fehler beim Driver-Upload: ${String(error)}`);
+      setStatus(`Error during driver upload: ${String(error)}`);
     } finally {
       setBusy(false);
     }
   };
 
-  const onDocumentationUpload = async (file: File) => {
-    if (!file) return;
+  // NEU: HTML Link Handler
+  const onDocumentationUrlSubmit = async () => {
+    if (!documentationUrl.trim()) return;
 
-    // Generiere Workspace-ID, wenn noch nicht vorhanden
     let currentWorkspaceId = workspaceId;
     if (!currentWorkspaceId) {
       currentWorkspaceId = `ws_${Date.now()}_${Math.random().toString(36).substring(2, 15)}`;
       setWorkspaceId(currentWorkspaceId);
     }
 
-    setDocumentationFile(file);
     setBusy(true);
-    setStatus("Lade Dokumentation hoch...");
+    setStatus("Indexing HTML documentation via link...");
 
     try {
-      await uploadWorkspaceFiles(currentWorkspaceId, file, undefined);
-      setStatus("Dokumentation erfolgreich hochgeladen.");
+      await indexDocumentationUrl(currentWorkspaceId, documentationUrl);
+      setStatus("HTML documentation is being processed in the background. Please wait...");
+
+      // Polling: Wait until chunks are available (max 120 seconds with 4 second intervals)
+      let attempts = 0;
+      const maxAttempts = 30;
+      let chunksAvailable = false;
+
+      while (attempts < maxAttempts && !chunksAvailable) {
+        await new Promise(resolve => setTimeout(resolve, 4000));
+        try {
+          const counts = await getRagCounts(currentWorkspaceId);
+          if ((counts.total_chunk_count || 0) > 0) {
+            chunksAvailable = true;
+            setStatus(`HTML documentation successfully indexed. Created ${counts.total_chunk_count} chunks.`);
+          }
+        } catch (error) {
+          console.warn("Polling failed:", error);
+        }
+        attempts++;
+      }
+
+      if (!chunksAvailable) {
+        setStatus("HTML indexing is running in the background (may take a few minutes).");
+      }
+
+      // Final load
+      loadRagCounts(currentWorkspaceId);
     } catch (error) {
-      setStatus(`Fehler beim Doku-Upload: ${String(error)}`);
+      setStatus(`Error during HTML indexing: ${String(error)}`);
     } finally {
       setBusy(false);
     }
@@ -182,20 +239,20 @@ function App() {
 
   const runBusinessGoalRewrite = async () => {
     if (cardsInMatrix.length === 0) {
-      setStatus("Keine Driver vorhanden.");
+      setStatus("No drivers available.");
       return;
     }
 
     setBusy(true);
-    setStatus("KI transformiert Business Goals zu Functional/Quality Requirements...");
+    setStatus("AI transforms business goals to functional/quality requirements...");
 
     try {
       const next = await transformBusinessGoalsToRequirements(workspaceId, cards);
       setCards(next);
       await persistCards(next);
-      setStatus("Business Goals wurden zu Functional/Quality Requirements transformiert.");
+      setStatus("Business goals have been transformed to functional/quality requirements.");
     } catch (error) {
-      setStatus(`Business Goals Transformation fehlgeschlagen: ${String(error)}`);
+      setStatus(`Business goals transformation failed: ${String(error)}`);
     } finally {
       setBusy(false);
     }
@@ -203,134 +260,84 @@ function App() {
 
   const runQualityTemplateTransform = async () => {
     if (cardsInMatrix.length === 0) {
-      setStatus("Keine Driver vorhanden.");
+      setStatus("No drivers available.");
       return;
     }
 
     setBusy(true);
-    setStatus("Transformer Agent ueberfuehrt Quality Requirements in Driver Template...");
+    setStatus("Transformer agent converts quality requirements to driver template...");
 
     try {
       const next = await askTransformerForQualityTemplates(workspaceId, cardsInMatrix);
       setCards(next);
       await persistCards(next);
-      setStatus("Quality Requirements wurden ins Driver Template ueberfuehrt.");
+      setStatus("Quality requirements have been transformed into driver template.");
     } catch (error) {
-      setStatus(`Template-Transformation fehlgeschlagen: ${String(error)}`);
+      setStatus(`Template transformation failed: ${String(error)}`);
     } finally {
       setBusy(false);
     }
   };
 
-  const toggleAgent = (agentId: AgentId) => {
-    setSelectedAgents((previous) =>
-      previous.includes(agentId) ? previous.filter((id) => id !== agentId) : [...previous, agentId]
-    );
-  };
 
-  /* const runAgentReview = async () => {
+  // 1. Add new state for raw report in App.tsx
+  const [qualityReport, setQualityReport] = useState<string | null>(null);
+
+  // 2. Adapt runQualityCheck function
+  const runQualityCheck = async () => {
     if (cardsInMatrix.length === 0) {
-      setStatus("Keine Driver vorhanden.");
+      setStatus("No drivers available.");
       return;
     }
-    if (selectedAgents.length === 0) {
-      setStatus("Bitte mindestens einen Agenten auswaehlen.");
+
+    // Check if workspace_id exists (website was downloaded or driver uploaded)
+    if (!workspaceId) {
+      setStatus("Please download a website or upload driver JSON first.");
       return;
     }
 
     setBusy(true);
-    setStatus("Agenten pruefen Driver auf Korrektheit und Vollstaendigkeit...");
+    setStatus("Running quality check...");
 
     try {
-      const stakeholders = selectedAgents.map((agentId) => ({
-        id: agentId === "customer" ? "external_validator" : agentId,
-        mode: "simulated",
-      }));
+      const result = await runQualityCheckApi(workspaceId, cardsInMatrix);
 
-      const evaluation = await evaluateWorkspace(workspaceId, stakeholders);
-
-      const noteByAgent: Record<AgentId, string> = {
-        architect: String(evaluation.architect_notes || ""),
-        developer: String(evaluation.developer_notes || ""),
-        customer: String(evaluation.external_validator_notes || ""),
-      };
-
-      const allFindings: Finding[] = [];
-      for (const agentId of selectedAgents) {
-        allFindings.push(...(await askStructuredFindings(workspaceId, agentId, noteByAgent[agentId] || "", cardsInMatrix)));
-      }
-
-      setFindings(allFindings);
-      setJudgeInsights([]);
-      setJudgePatches([]);
-      setHasJudgeRun(false);
-      setIntegrityRating("N/A");
-      setStatus(`${allFindings.length} Findings erzeugt.`);
-    } catch (error) {
-      setStatus(`Agenten-Review fehlgeschlagen: ${String(error)}`);
-    } finally {
-      setBusy(false);
-    }
-  }; */
-
-  /* const runJudge = async () => {
-    if (cardsInMatrix.length === 0) {
-      setStatus("Keine Driver vorhanden.");
-      return;
-    }
-
-    setBusy(true);
-    setStatus("Judge Agent wird ausgefuehrt...");
-
-    try {
-      const allSolutions = [] as Array<{ driverName: string; adequacyNotes: string; solutionAdequacy: string }>;
-
-      for (let index = 0; index < cardsInMatrix.length; index += 1) {
-        const result = await evaluateDriverSolutions(workspaceId, undefined, index);
-        for (const solution of result.driver_solutions || []) {
-          allSolutions.push({
-            driverName: solution.driverName || "Unknown",
-            adequacyNotes: solution.adequacyNotes || "",
-            solutionAdequacy: solution.solutionAdequacy || "PARTIAL",
-          });
-        }
-      }
-
-      const [insights, patches] = await Promise.all([
-        synthesizeJudgeInsights(workspaceId, findings, allSolutions),
-        suggestJudgePatches(workspaceId, cardsInMatrix),
-      ]);
-
-      const updated = applyJudgePatches(cardsInMatrix, patches);
-      if (updated !== cardsInMatrix) {
-        setCards(updated);
-        await persistCards(updated);
-      }
-
-      setJudgeInsights(insights);
-      setJudgePatches(patches);
+      setQualityReport(result);
       setHasJudgeRun(true);
-      setIntegrityRating(suggestIntegrityRating(findings));
-      setStatus("Judge-Agent abgeschlossen.");
+
+      // Nimm die echten Findings aus dem KI-Ergebnis (falls vorhanden), 
+      // nutze die Samples nur als Fallback, falls das Array leer ist.
+      const realFindings: Finding[] = result?.findings || result?.report?.findings || [];
+
+      const findingsToUse = realFindings.length > 0 ? realFindings : [
+        // Hier könntest du optional 1-2 Fallback-Samples definieren, 
+        // aber im Normalfall willst du die echten Daten der KI sehen!
+      ];
+
+      setFindings(findingsToUse);
+
+      // Calculate scores based on the actual findings used
+      const severityScore = calculateSeverityScore(findingsToUse);
+      const balanceScore = calculateBalanceScore(findingsToUse);
+      const rating = determineIntegrityRating(findingsToUse);
+
+      setIntegrityRating(rating);
+
+      setStatus("Quality check completed successfully.");
     } catch (error) {
-      setStatus(`Judge-Agent fehlgeschlagen: ${String(error)}`);
+      setStatus(`Quality check failed: ${String(error)}`);
     } finally {
       setBusy(false);
     }
-  }; */
+  };
 
   return (
     <div style={styles.appShell}>
       <header style={styles.header}>
-        <h1 style={styles.pageTitle}>Driver Integrity Studio</h1>
-        <p style={styles.subtitle}>
-          Upload, Matrix-Sortierung, Transformer-Workflow, Multi-Agent-Review und Judge-Konsolidierung.
-        </p>
+        <h1 style={styles.pageTitle}>RateMate - Driver Integrity Check</h1>
       </header>
 
-
-
-      <SectionCard title="Uploads">
+      <SectionCard title="Uploads & Sources">
         <div style={styles.uploadGrid}>
           <UploadTile title="Architecture Drivers (JSON)">
             <div
@@ -346,15 +353,14 @@ function App() {
               onDrop={(event) => {
                 event.preventDefault();
                 const file = event.dataTransfer.files?.[0];
-                if (file && file.type === "application/json" || file.name.endsWith(".json")) {
+                if (file && (file.type === "application/json" || file.name.endsWith(".json"))) {
                   setDriversFile(file);
                   onDriversUpload(file);
                 } else if (file) {
-                  setStatus("Nur JSON-Dateien sind für Drivers erlaubt.");
+                  setStatus("Only JSON files are allowed for drivers.");
                 }
               }}
               onClick={() => {
-                // Simuliere Klick auf verstecktes File-Input
                 const input = document.createElement("input");
                 input.type = "file";
                 input.accept = "application/json,.json";
@@ -369,54 +375,79 @@ function App() {
                 input.click();
               }}
             >
-              {driversFile ? `Datei: ${driversFile.name}` : "Drag & Drop JSON-Datei oder klicken zum Auswählen"}
+              {driversFile ? `File: ${driversFile.name}` : "Drag & drop JSON file or click to select"}
             </div>
           </UploadTile>
 
-          <UploadTile title="Dokumentation (PDF)">
-            <div
-              style={{
-                ...styles.textInput,
-                padding: "20px",
-                border: "2px dashed #ccc",
-                borderRadius: "4px",
-                textAlign: "center",
-                cursor: "pointer",
-              }}
-              onDragOver={(event) => event.preventDefault()}
-              onDrop={(event) => {
-                event.preventDefault();
-                const file = event.dataTransfer.files?.[0];
-                if (file && file.type === "application/pdf" || file.name.endsWith(".pdf")) {
-                  setDocumentationFile(file);
-                  onDocumentationUpload(file);
-                } else if (file) {
-                  setStatus("Nur PDF-Dateien sind für Dokumentation erlaubt.");
-                }
-              }}
-              onClick={() => {
-                // Simuliere Klick auf verstecktes File-Input
-                const input = document.createElement("input");
-                input.type = "file";
-                input.accept = "application/pdf,.pdf";
-                input.onchange = (e) => {
-                  const target = e.target as HTMLInputElement;
-                  const file = target.files?.[0];
-                  if (file) {
-                    setDocumentationFile(file);
-                    onDocumentationUpload(file);
-                  }
-                };
-                input.click();
-              }}
-            >
-              {documentationFile ? `Datei: ${documentationFile.name}` : "Drag & Drop PDF-Datei oder klicken zum Auswählen"}
+          {/* CHANGED: HTML Link input instead of PDF Drag&Drop */}
+          <UploadTile title="Documentation (HTML Link)">
+            <div style={{ display: "flex", flexDirection: "column", gap: "10px", width: "100%", padding: "10px" }}>
+              <input
+                type="url"
+                placeholder="https://docs.example.com/system-overview"
+                value={documentationUrl}
+                onChange={(e) => setDocumentationUrl(e.target.value)}
+                style={{
+                  ...styles.textInput,
+                  padding: "12px",
+                  borderRadius: "4px",
+                  border: "1px solid #ccc",
+                }}
+                disabled={busy}
+              />
+              <button
+                type="button"
+                style={{
+                  ...styles.primaryButton,
+                  opacity: busy || !documentationUrl.trim() ? 0.6 : 1,
+                  cursor: busy || !documentationUrl.trim() ? "not-allowed" : "pointer",
+                }}
+                onClick={onDocumentationUrlSubmit}
+                disabled={busy || !documentationUrl.trim()}
+              >
+                Prepare documentation
+              </button>
             </div>
           </UploadTile>
         </div>
       </SectionCard>
 
-      <SectionCard title="Driver Liste">
+      <SectionCard title="RAG Overview">
+        <div style={styles.chunkInfo}>
+          <p><strong>Total: {ragCount} Chunks</strong></p>
+          {ragChunks.length > 0 && (
+            <div style={styles.chunkList}>
+              <p style={styles.chunkListTitle}>Latest Chunks (click to view):</p>
+              {ragChunks.map((chunk, index) => (
+                <div
+                  key={index}
+                  style={styles.chunkItem}
+                  onClick={() => setSelectedChunk(chunk)}
+                >
+                  <span style={styles.chunkIndex}>Chunk {chunk.index + 1}</span>
+                  <p style={styles.chunkContent}>{chunk.content.substring(0, 100)}...</p>
+                  {chunk.metadata?.file_path && (
+                    <span style={styles.chunkFile}>{chunk.metadata.file_path}</span>
+                  )}
+                </div>
+              ))}
+              {ragChunksTotal > ragChunks.length && (
+                <p
+                  style={{ ...styles.chunkMore, cursor: "pointer", textDecoration: "underline" }}
+                  onClick={async () => {
+                    await loadAllChunks(workspaceId);
+                    setShowAllChunks(true);
+                  }}
+                >
+                  ... and {ragChunksTotal - ragChunks.length} more Chunks
+                </p>
+              )}
+            </div>
+          )}
+        </div>
+      </SectionCard>
+
+      <SectionCard title="Driver List">
         <DriverList
           cards={cardsInList}
           draggingCardId={draggingCardId}
@@ -436,51 +467,89 @@ function App() {
         />
       </SectionCard>
 
-      <SectionCard title="Transformer Aktionen">
+      <SectionCard title="Transformer Actions">
         <div style={styles.actionRow}>
+          <button type="button" style={styles.primaryButton} onClick={handleMatrixSort} disabled={busy || cards.length === 0}>
+            Sort Architecture Drivers into Matrix
+          </button>
           <button type="button" style={styles.primaryButton} onClick={runBusinessGoalRewrite} disabled={busy || cardsInMatrix.length === 0}>
-            KI: Business Goals zu Requirements
+            Transform Business Goals to Requirements
           </button>
           <button type="button" style={styles.primaryButton} onClick={runQualityTemplateTransform} disabled={busy || cardsInMatrix.length === 0}>
-            Quality Requirements ins Driver Template
+            Transfer Quality Requirements to Driver Template
+          </button>
+          <button type="button" style={styles.primaryButton} onClick={runQualityCheck} disabled={busy || cardsInMatrix.length === 0}>
+            Run Quality Check
           </button>
         </div>
       </SectionCard>
 
-      {/* <SectionCard title="Agenten Auswahl und Review">
-        <AgentSelection selectedAgents={selectedAgents} onToggle={toggleAgent} />
-        <button
-          type="button"
-          style={styles.primaryButton}
-          onClick={runAgentReview}
-          disabled={busy || cardsInMatrix.length === 0 || selectedAgents.length === 0}
-        >
-          Ausgewaehlte Agenten pruefen Driver
-        </button>
-      </SectionCard> */}
-
-      {/* <SectionCard title="Findings je Agent und Driver">
-        <FindingsPanel findings={findings} />
-      </SectionCard> */}
-
-{/*       <SectionCard title="Judge Agent">
-        <button type="button" style={styles.judgeButton} onClick={runJudge} disabled={busy || findings.length === 0}>
-          Judge-Agent ausloesen
-        </button>
-        <JudgePanel insights={judgeInsights} patches={judgePatches} />
-      </SectionCard> */}
-
-      <SectionCard title="Driver Integrity Ampel">
-        <IntegrityRatingPanel
-          rating={integrityRating}
-          canRate={hasJudgeRun}
-          onRate={setIntegrityRating}
-          high={severityStats.high}
-          medium={severityStats.medium}
-          low={severityStats.low}
-        />
+      {/* Driver Integrity Gauge */}
+      <SectionCard title="Driver Integrity">
+        {qualityReport && <QualityReportPanel reportText={qualityReport} />}
       </SectionCard>
 
+      {/* Chunk Detail Modal */}
+      {selectedChunk && (
+        <div style={styles.modalOverlay} onClick={() => setSelectedChunk(null)}>
+          <div style={styles.modalContent} onClick={(e) => e.stopPropagation()}>
+            <div style={styles.modalHeader}>
+              <h3 style={styles.modalTitle}>Chunk {selectedChunk.index + 1}</h3>
+              <button
+                type="button"
+                style={styles.closeButton}
+                onClick={() => setSelectedChunk(null)}
+              >
+                ✕
+              </button>
+            </div>
+            {selectedChunk.metadata?.file_path && (
+              <p style={styles.chunkFilePath}>
+                Source: {selectedChunk.metadata.file_path}
+              </p>
+            )}
+            <pre style={styles.chunkFullContent}>
+              {selectedChunk.content}
+            </pre>
+          </div>
+        </div>
+      )}
+
+      {/* All Chunks Modal */}
+      {showAllChunks && ragChunksTotal > 0 && (
+        <div style={styles.modalOverlay} onClick={() => setShowAllChunks(false)}>
+          <div style={styles.modalContent} onClick={(e) => e.stopPropagation()}>
+            <div style={styles.modalHeader}>
+              <h3 style={styles.modalTitle}>All chunks ({ragChunksTotal})</h3>
+              <button
+                type="button"
+                style={styles.closeButton}
+                onClick={() => setShowAllChunks(false)}
+              >
+                ✕
+              </button>
+            </div>
+            <div style={styles.allChunksList}>
+              {allChunks.map((chunk) => (
+                <div
+                  key={chunk.index}
+                  style={styles.allChunksItem}
+                  onClick={() => {
+                    setSelectedChunk(chunk);
+                    setShowAllChunks(false);
+                  }}
+                >
+                  <span style={styles.allChunksIndex}>Chunk {chunk.index + 1}</span>
+                  <p style={styles.allChunksContent}>{chunk.content.substring(0, 150)}...</p>
+                  {chunk.metadata?.file_path && (
+                    <span style={styles.allChunksFile}>{chunk.metadata.file_path}</span>
+                  )}
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
       <footer style={styles.statusBar}>{status}</footer>
     </div>
   );

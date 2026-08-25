@@ -76,7 +76,7 @@ export function DriverList({ cards, draggingCardId, onDragStart, onDragEnd, onQu
   return (
     <div style={styles.driverList}>
       {cards.length === 0 ? (
-        <p style={styles.helpText}>Noch keine Drivers hochgeladen.</p>
+        <p style={styles.helpText}>No drivers uploaded yet.</p>
       ) : (
         cards.map((card) => (
           <article
@@ -84,8 +84,14 @@ export function DriverList({ cards, draggingCardId, onDragStart, onDragEnd, onQu
             style={{
               ...(card.source === "transformed" ? styles.driverCardTransformed : styles.driverCard),
               opacity: draggingCardId === card.id ? 0.45 : 1,
+              cursor: "pointer"
             }}
             draggable
+            onClick={(e) => {
+              // Verhindere Click, wenn gerade gedraggt wird
+              if (draggingCardId !== null) return;
+              handleCardSelect(card.id);
+            }}
             onDragStart={(event) => onDragStart(event, card.id)}
             onDragEnd={onDragEnd}
           >
@@ -153,8 +159,14 @@ export function DriverMatrix({ cards, draggingCardId, onDragStart, onDragEnd, on
                 style={{
                   ...(card.source === "transformed" ? styles.driverCardTransformed : styles.driverCard),
                   opacity: draggingCardId === card.id ? 0.45 : 1,
+                  cursor: "pointer"
                 }}
                 draggable
+                onClick={(e) => {
+                  // Verhindere Click, wenn gerade gedraggt wird
+                  if (draggingCardId !== null) return;
+                  handleCardSelect(card.id);
+                }}
                 onDragStart={(event) => onDragStart(event, card.id)}
                 onDragEnd={onDragEnd}
               >
@@ -175,12 +187,20 @@ export function DriverMatrix({ cards, draggingCardId, onDragStart, onDragEnd, on
                     />
                     <span style={styles.driverMeta}>{card.source === "transformed" ? "transformed" : "uploaded"}</span>
                     <div style={styles.templateBox}>
-                      <TemplateRow label="Quality Attribute" value={card.template.qualityAttribute} />
-                      <TemplateRow label="Stimulus" value={card.template.stimulus} />
-                      <TemplateRow label="Response" value={card.template.response} />
-                      <TemplateRow label="Metric" value={card.template.metric} />
-                      <TemplateRow label="Threshold" value={card.template.threshold} />
-                      <TemplateRow label="Rationale" value={card.template.rationale} />
+                      <TemplateRow label="Driver Name" value={card.template.driverName} />
+                      <TemplateRow label="Driver ID" value={card.template.driverId} />
+                      <TemplateRow label="Status" value={card.template.status} />
+                      <TemplateRow label="Priority" value={card.template.priority} />
+                      <TemplateRow label="Supporter" value={card.template.supporter} />
+                      <TemplateRow label="Sponsor" value={card.template.sponsor} />
+                      <TemplateRow label="Author" value={card.template.author} />
+                      <TemplateRow label="Inspector" value={card.template.inspector} />
+                      <TemplateRow label="Environment Description" value={card.template.environmentDescription} />
+                      <TemplateRow label="Environment Quantification" value={card.template.environmentQuantification} />
+                      <TemplateRow label="Stimulus Description" value={card.template.stimulusDescription} />
+                      <TemplateRow label="Stimulus Quantification" value={card.template.stimulusQuantification} />
+                      <TemplateRow label="Response Description" value={card.template.responseDescription} />
+                      <TemplateRow label="Response Quantification" value={card.template.responseQuantification} />
                     </div>
                   </>
                 )}
@@ -204,39 +224,6 @@ function TemplateRow({ label, value }: { label: string; value?: string }) {
   );
 }
 
-export interface AgentSelectionProps {
-  selectedAgents: AgentId[];
-  onToggle: (agentId: AgentId) => void;
-}
-
-export function AgentSelection({ selectedAgents, onToggle }: AgentSelectionProps) {
-  return (
-    <div style={styles.agentGrid}>
-      {AGENT_PROFILES.map((agent) => {
-        const selected = selectedAgents.includes(agent.id);
-        return (
-          <label
-            key={agent.id}
-            style={{
-              ...styles.agentCard,
-              ...(selected ? styles.agentCardSelected : {}),
-            }}
-          >
-            <input
-              type="checkbox"
-              checked={selected}
-              onChange={() => onToggle(agent.id)}
-              style={styles.checkbox}
-            />
-            <strong>{agent.name}</strong>
-            <p style={styles.helpText}><strong>Goal:</strong> {agent.goal}</p>
-            <p style={styles.helpText}><strong>Backstory:</strong> {agent.backstory}</p>
-          </label>
-        );
-      })}
-    </div>
-  );
-}
 
 export interface FindingsPanelProps {
   findings: Finding[];
@@ -253,7 +240,7 @@ export function FindingsPanel({ findings }: FindingsPanelProps) {
   }, [findings]);
 
   if (grouped.length === 0) {
-    return <p style={styles.helpText}>Noch keine Findings. Fuehre zuerst die Agentenpruefung aus.</p>;
+    return <p style={styles.helpText}>No findings yet. Please run the agent review first.</p>;
   }
 
   return (
@@ -267,7 +254,15 @@ export function FindingsPanel({ findings }: FindingsPanelProps) {
                 <strong>{item.driverTitle}</strong>
                 <span style={severityBadgeStyle(item.severity)}>{item.severity.toUpperCase()}</span>
               </div>
-              <p style={styles.findingType}>{item.type}</p>
+              <div style={styles.findingScores}>
+                <span>Type: {item.type}</span>
+                {item.severityScore !== undefined && (
+                  <span>Severity: {item.severityScore}/10</span>
+                )}
+                {item.balanceScore !== undefined && (
+                  <span>Balance: {item.balanceScore}/10</span>
+                )}
+              </div>
               <p style={styles.findingText}>{item.text}</p>
             </div>
           ))}
@@ -288,7 +283,7 @@ export function JudgePanel({ insights, patches }: JudgePanelProps) {
       <div style={styles.judgeBox}>
         <h3 style={styles.groupTitle}>Judge Insights</h3>
         {insights.length === 0 ? (
-          <p style={styles.helpText}>Noch keine Konsolidierung vorhanden.</p>
+          <p style={styles.helpText}>No consolidation available yet.</p>
         ) : (
           insights.map((insight) => (
             <p key={insight.label} style={styles.judgeText}>
@@ -299,9 +294,9 @@ export function JudgePanel({ insights, patches }: JudgePanelProps) {
       </div>
 
       <div style={styles.judgeBox}>
-        <h3 style={styles.groupTitle}>Terminologie-Anpassungen</h3>
+        <h3 style={styles.groupTitle}>Terminology Adjustments</h3>
         {patches.length === 0 ? (
-          <p style={styles.helpText}>Keine Begriffe ersetzt.</p>
+          <p style={styles.helpText}>No terms replaced.</p>
         ) : (
           patches.map((patch, index) => (
             <p key={`${patch.driverId}-${index}`} style={styles.judgeText}>
@@ -315,6 +310,34 @@ export function JudgePanel({ insights, patches }: JudgePanelProps) {
   );
 }
 
+
+export function severityBadgeStyle(level: Severity): CSSProperties {
+  if (level === "high") return { ...styles.severityBadge, background: "#fecaca", color: "#7f1d1d" };
+  if (level === "low") return { ...styles.severityBadge, background: "#dcfce7", color: "#14532d" };
+  return { ...styles.severityBadge, background: "#ffedd5", color: "#7c2d12" };
+}
+
+export function ratingButtonStyle(rating: IntegrityRating): CSSProperties {
+  if (rating === "NO") return { ...styles.ratingButton, background: "#c1121f", color: "#fff" };
+  if (rating === "PARTIAL") return { ...styles.ratingButton, background: "#f77f00", color: "#111" };
+  if (rating === "LARGE") return { ...styles.ratingButton, background: "#fcbf49", color: "#111" };
+  if (rating === "FULL") return { ...styles.ratingButton, background: "#2a9d8f", color: "#fff" };
+  return { ...styles.ratingButton, background: "#9ca3af", color: "#fff" };
+}
+
+export interface Criterion {
+  id: number;
+  status: "red" | "yellow" | "green";
+  text: string;
+}
+
+export interface ParsedReport {
+  summary: string;
+  criteria: Criterion[];
+  agents?: { developer: string; customer: string };
+  recommendations?: string;
+}
+
 export interface IntegrityRatingPanelProps {
   rating: IntegrityRating;
   canRate: boolean;
@@ -322,21 +345,50 @@ export interface IntegrityRatingPanelProps {
   high: number;
   medium: number;
   low: number;
+  severityScore?: number;
+  balanceScore?: number;
+  // NEU: Das Objekt mit der KI-Zusammenfassung
+  parsedReport?: ParsedReport; 
 }
 
-export function IntegrityRatingPanel({ rating, canRate, onRate, high, medium, low }: IntegrityRatingPanelProps) {
+/* export function IntegrityRatingPanel({ 
+  rating, 
+  canRate, 
+  onRate, 
+  high, 
+  medium, 
+  low, 
+  severityScore, 
+  balanceScore,
+  parsedReport 
+}: IntegrityRatingPanelProps) {
   const options: IntegrityRating[] = ["N/A", "NO", "PARTIAL", "LARGE", "FULL"];
+
+  // Hilfsfunktion für die Farben der Kriterien
+  const getStatusColor = (status: "red" | "yellow" | "green") => {
+    switch(status) {
+      case 'red': return '#ff4444';
+      case 'yellow': return '#ffbb33';
+      case 'green': return '#00C851';
+      default: return '#ccc';
+    }
+  };
 
   return (
     <>
-      <p style={styles.helpText}>
-        Vor Judge: N/A. Nach Judge: NO, PARTIAL, LARGE oder FULL Driver Integrity.
-      </p>
       <div style={styles.statsRow}>
         <span>High: {high}</span>
         <span>Medium: {medium}</span>
         <span>Low: {low}</span>
       </div>
+      
+      {severityScore !== undefined && balanceScore !== undefined && (
+        <div style={styles.statsRow}>
+          <span>Severity Score: {severityScore}/10</span>
+          <span>Balance Score: {balanceScore}/10</span>
+        </div>
+      )}
+      
       <div style={styles.ratingRow}>
         {options.map((option) => {
           const disabled = !canRate && option !== "N/A";
@@ -357,21 +409,48 @@ export function IntegrityRatingPanel({ rating, canRate, onRate, high, medium, lo
           );
         })}
       </div>
-      <p style={styles.ratingValue}>Aktuelle Bewertung: {rating}</p>
+      <p style={styles.ratingValue}>Current rating: {rating}</p>
+
+      {/* 2. NEUER TEIL: Darstellung der KI-Zusammenfassung }
+      {parsedReport && (
+        <div style={styles.reportContainer}>
+          
+          {/* Summary }
+          {parsedReport.summary && (
+            <div style={{ marginBottom: '25px' }}>
+              <h3 style={styles.sectionTitle}>Summary & Completeness</h3>
+              <div style={styles.preWrapText}>{parsedReport.summary.trim()}</div>
+            </div>
+          )}
+
+          {/* Criteria }
+          {parsedReport.criteria && parsedReport.criteria.length > 0 && (
+            <div style={{ marginBottom: '25px' }}>
+              <h3 style={styles.sectionTitle}>Detailed Analysis</h3>
+              {parsedReport.criteria.map((criterion, index) => (
+                <div 
+                  key={index} 
+                  style={{ 
+                    ...styles.criterionBox, 
+                    borderLeftColor: getStatusColor(criterion.status) 
+                  }}
+                >
+                  <div style={styles.preWrapText}>{criterion.text.trim()}</div>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {/* Recommendations (Optional) }
+          {parsedReport.recommendations && (
+            <div>
+              <h3 style={styles.sectionTitle}>Recommendations</h3>
+              <div style={styles.preWrapText}>{parsedReport.recommendations.trim()}</div>
+            </div>
+          )}
+          
+        </div>
+      )}
     </>
   );
-}
-
-export function severityBadgeStyle(level: Severity): CSSProperties {
-  if (level === "high") return { ...styles.severityBadge, background: "#fecaca", color: "#7f1d1d" };
-  if (level === "low") return { ...styles.severityBadge, background: "#dcfce7", color: "#14532d" };
-  return { ...styles.severityBadge, background: "#ffedd5", color: "#7c2d12" };
-}
-
-export function ratingButtonStyle(rating: IntegrityRating): CSSProperties {
-  if (rating === "NO") return { ...styles.ratingButton, background: "#c1121f", color: "#fff" };
-  if (rating === "PARTIAL") return { ...styles.ratingButton, background: "#f77f00", color: "#111" };
-  if (rating === "LARGE") return { ...styles.ratingButton, background: "#fcbf49", color: "#111" };
-  if (rating === "FULL") return { ...styles.ratingButton, background: "#2a9d8f", color: "#fff" };
-  return { ...styles.ratingButton, background: "#9ca3af", color: "#fff" };
-}
+} */

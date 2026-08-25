@@ -17,10 +17,9 @@ class RagSearchInput(BaseModel):
 class RagSearchTool(BaseTool):
     name: str = "rag_search"
     description: str = (
-        "Nützlich, um die Codebasis und Dokumentation des Repositories zu durchsuchen. "
-        "Nutze dieses Tool immer dann, wenn du spezifische Implementierungsdetails, "
-        "Architekturmuster, Konfigurationen, Framework-Nutzungen oder potenzielle Schwachstellen "
-        "im echten Code überprüfen musst, um Bedenken zu validieren. "
+        "Nützlich, um die hochgeladene HTML-Dokumentation zu durchsuchen. "
+        "Nutze dieses Tool, um Informationen aus der externen Dokumentation zu finden, "
+        "die der Benutzer über die 'Prepare documentation' Funktion hochgeladen hat. "
         "WICHTIG: Diese Suche gibt MAXIMAL 3 sehr relevante Dokumente zurück. Nutze sie sparsam."
     )
     args_schema: type[RagSearchInput] = RagSearchInput
@@ -41,7 +40,7 @@ class RagSearchTool(BaseTool):
         )
         
         if not docs:
-            return f"Keine relevanten Code-Segmente für die Anfrage '{query}' im Repository gefunden."
+            return f"Keine relevanten Dokumente für die Anfrage '{query}' in der hochgeladenen Dokumentation gefunden."
 
         result = []
         for i, doc in enumerate(docs):
@@ -58,31 +57,123 @@ class RagSearchTool(BaseTool):
 
         return "\n\n---\n\n".join(result)
 
-    def _read_complete_file(self, relative_path: str) -> str:
-        """Liest die komplette Datei aus dem Repository-Verzeichnis."""
+
+# 2. Tool: Liste alle verfügbaren Dokumentationsseiten auf
+class ListDocumentationPagesInput(BaseModel):
+    pass
+
+
+class ListDocumentationPagesTool(BaseTool):
+    name: str = "list_documentation_pages"
+    description: str = (
+        "Listet alle verfügbaren Dokumentationsseiten (URLs) mit kurzen Beschreibungen auf. "
+        "Nutze dieses Tool, um eine Übersicht über die verfügbare Dokumentation zu erhalten, "
+        "bevor du gezielt nach Informationen suchst."
+    )
+    args_schema: type[ListDocumentationPagesInput] = ListDocumentationPagesInput
+    
+    workspace_id: str = ""
+    
+    def _run(self) -> str:
+        print("\n" + "=" * 80)
+        print(f"[LIST PAGES TOOL] Aufruf für Workspace: {self.workspace_id}")
+        print("=" * 80)
+        
+        client = chromadb.HttpClient(
+            host="chromadb",
+            port=8000
+        )
+        
         try:
-            # Versuche verschiedene Pfade
-            possible_paths = [
-                f"./workspaces/{self.workspace_id}/repository/{relative_path}",
-                f"./workspaces/{self.workspace_id}/{relative_path}",
-                f"/workspace/{self.workspace_id}/repository/{relative_path}",
-                f"/workspace/{self.workspace_id}/{relative_path}",
-            ]
+            doc_collection = client.get_collection(name=f"workspace_{self.workspace_id}_doc")
+            all_docs = doc_collection.get()
             
-            for path in possible_paths:
-                if os.path.exists(path):
-                    print(f"[RAG TOOL]   Datei gefunden: {path}")
-                    with open(path, 'r', encoding='utf-8', errors='ignore') as f:
-                        return f.read()
+            if not all_docs:
+                return "Keine Dokumentationsseiten gefunden."
             
-            print(f"[RAG TOOL]   WARNING: Datei nicht gefunden: {relative_path}")
-            print(f"[RAG TOOL]   Versuchte Pfade: {possible_paths}")
-            return None # type: ignore
+            metadatas = all_docs.get("metadatas", [])
+            documents = all_docs.get("documents") or []
+            
+            if not metadatas:
+                return "Keine Dokumentationsseiten gefunden."
+            
+            # Gruppiere nach URL und nimm den ersten Chunk als Beschreibung
+            pages = {}
+            for i, metadata in enumerate(metadatas):
+                url = metadata.get("file_path", "unknown")
+                if url not in pages:
+                    content = documents[i] if i < len(documents) else ""  # type: ignore
+                    pages[url] = content[:200] + "..." if len(content) > 200 else content
+            
+            result = "Verfügbare Dokumentationsseiten:\n\n"
+            for url, description in sorted(pages.items()):
+                result += f"- **{url}**\n  {description}\n\n"
+            
+            result += f"Insgesamt: {len(pages)} Seiten"
+            return result
+            
         except Exception as e:
-            print(f"[RAG TOOL]   ERROR beim Lesen von {relative_path}: {str(e)}")
-            return None # type: ignore
+            return f"Fehler beim Abrufen der Dokumentationsseiten: {str(e)}"
 
 
+# 3. Tool: Liest eine komplette Seite
+class ReadDocumentationPageInput(BaseModel):
+    url: str = Field(
+        ...,
+        description="Die URL der Seite, die gelesen werden soll."
+    )
+
+
+class ReadDocumentationPageTool(BaseTool):
+    name: str = "read_documentation_page"
+    description: str = (
+        "Liest die komplette Inhaltsangabe einer Dokumentationsseite als Markdown. "
+        "Nutze dieses Tool, wenn du den vollständigen Kontext einer Seite benötigst, "
+        "nachdem du mit 'list_documentation_pages' oder 'rag_search' die relevante Seite identifiziert hast."
+    )
+    args_schema: type[ReadDocumentationPageInput] = ReadDocumentationPageInput
+    
+    workspace_id: str = ""
+    
+    def _run(self, url: str) -> str:
+        print("\n" + "=" * 80)
+        print(f"[READ PAGE TOOL] Aufruf für Workspace: {self.workspace_id}")
+        print(f"[READ PAGE TOOL] URL: {url}")
+        print("=" * 80)
+        
+        client = chromadb.HttpClient(
+            host="chromadb",
+            port=8000
+        )
+        
+        try:
+            doc_collection = client.get_collection(name=f"workspace_{self.workspace_id}_doc")
+            
+            # Filtere nach URL
+            result = doc_collection.get(
+                where={"file_path": url}
+            )
+            
+            if not result:
+                return f"Keine Inhalte für die Seite '{url}' gefunden."
+            
+            documents = result.get("documents") or []
+            metadatas = result.get("metadatas") or []
+            
+            if not documents:
+                return f"Keine Inhalte für die Seite '{url}' gefunden."
+            
+            # Sortiere nach chunk_index
+            chunks = list(zip(documents, metadatas))  # type: ignore
+            chunks.sort(key=lambda x: x[1].get("chunk_index", 0))  # type: ignore
+            
+            # Füge alle Chunks zusammen
+            full_content = "\n\n".join([chunk[0] for chunk in chunks])
+            
+            return f"INHALT VON: {url}\n\n{full_content}"
+            
+        except Exception as e:
+            return f"Fehler beim Lesen der Seite '{url}': {str(e)}"
 
 
 class RetrievalService:
@@ -104,10 +195,9 @@ class RetrievalService:
 
         all_docs_with_scores = []
         
-        # Konsistente Collections
+        # NUR die Dokumentation-Collection durchsuchen (kein Zugriff auf lokalen Code!)
         collection_names = [
-            f"workspace_{workspace_id}",           # Repository-Code + hochgeladene Texte
-            f"workspace_{workspace_id}_doc"       # Dokumentation (PDF & HTML)
+            f"workspace_{workspace_id}_doc"       # Dokumentation (HTML/PDF)
         ]
         
         print(f"[RetrievalService] Collection names: {collection_names}")
