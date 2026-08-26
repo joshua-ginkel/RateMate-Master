@@ -1,3 +1,4 @@
+import datetime
 import json
 import os
 import traceback
@@ -138,6 +139,34 @@ async def transform_quality_attributes_to_driver_template(request: QualityAttrib
             status_code=500, 
             detail=f"Fehler bei der Transformation: {str(ex)}"
         )
+
+@router.post("/export/transform-templates")
+async def export_transform_templates(request: QualityAttributesToDriverTemplateRequest):
+    """
+    Exportiert die gespeicherten transformierten Templates als JSON.
+    Führt den Transformationsprozess NICHT neu aus.
+    """
+    try:
+        # Lade die bereits gespeicherten transformierten Driver
+        result = dic_service.driver_service.get_transformed_drivers(
+            workspace_id=request.workspace_id
+        )
+        
+        return JSONResponse(
+            content={
+                "workspace_id": request.workspace_id,
+                "export_type": "transform-templates",
+                "timestamp": datetime.datetime.now().isoformat(),
+                "data": result
+            },
+            headers={
+                "Content-Disposition": f'attachment; filename="transform-templates-export-{request.workspace_id}.json"'
+            }
+        )
+    except FileNotFoundError as ex:
+        raise HTTPException(status_code=404, detail=str(ex))
+    except Exception as ex:
+        raise HTTPException(status_code=500, detail=str(ex))
 
 class DocumentationUrlRequest(BaseModel):
     url: str

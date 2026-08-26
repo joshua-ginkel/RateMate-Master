@@ -1,15 +1,6 @@
 import { useMemo, useState } from "react";
 import type { DragEvent } from "react";
 import {
-  getWorkspaceDrivers,
-  updateArchitectureDrivers,
-  uploadWorkspaceFiles,
-  getRagCounts,
-  getRagChunks,
-  chat,
-} from "./services/api";
-import { indexDocumentationUrl } from "./services/api"; // NEU
-import {
   DriverList,
   DriverMatrix,
   SectionCard,
@@ -20,6 +11,23 @@ import type { AgentId, DriverCard, DriverColumn, Finding, IntegrityRating } from
 import { backendToCard, cardToBackend, calculateSeverityScore, calculateBalanceScore, determineIntegrityRating } from "./features/driver-integrity/utils";
 import { askTransformerForQualityTemplates, transformBusinessGoalsToRequirements, runQualityCheck as runQualityCheckApi, runMatrixSort } from "./features/driver-integrity/agentApi";
 import { QualityReportPanel } from "./components/QualityReportPanel";
+import { getRagChunks, getRagCounts, getWorkspaceDrivers, indexDocumentationUrl, updateArchitectureDrivers, uploadWorkspaceFiles } from "./services/api";
+
+// Backend API URL
+const API_BASE_URL = "http://localhost:8000";
+
+// Helper function to download JSON data
+const downloadJson = (data: any, filename: string) => {
+  const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  URL.revokeObjectURL(url);
+};
 
 function App() {
   const [workspaceId, setWorkspaceId] = useState<string>("");
@@ -103,6 +111,21 @@ function App() {
       setAllChunks(chunksData.chunks || []);
     } catch (error) {
       console.warn("Failed to load all chunks:", error);
+    }
+  };
+
+  const downloadAllChunks = () => {
+    if (allChunks.length === 0) {
+      setStatus("No chunks available for download. Please load all chunks first.");
+      return;
+    }
+
+    try {
+      downloadJson(allChunks, `rag-chunks-${new Date().toISOString()}.json`);
+      setStatus(`Downloaded ${allChunks.length} RAG chunks as JSON.`);
+    } catch (error) {
+      console.error("Failed to download chunks:", error);
+      setStatus(`Failed to download chunks: ${String(error)}`);
     }
   };
 
@@ -331,6 +354,194 @@ function App() {
     }
   };
 
+  const exportMatrixSort = async () => {
+    if (!workspaceId) {
+      setStatus("No workspace ID available for export.");
+      return;
+    }
+
+    setBusy(true);
+    setStatus("Exporting matrix sort results...");
+
+    try {
+      // WICHTIG: Nur workspace_id senden, da das Backend die Daten selbst lädt!
+      const response = await fetch(`${API_BASE_URL}/api/dic/export/matrix-sort`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ workspace_id: workspaceId }),
+      });
+
+      if (!response.ok) {
+        throw new Error(`Export failed: ${response.status} ${response.statusText}`);
+      }
+
+      const blob = await response.blob();
+      const contentDisposition = response.headers.get("Content-Disposition");
+      const filename = contentDisposition?.match(/filename="(.+)"/)?.[1] || "matrix-sort-export.json";
+
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = filename;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      URL.revokeObjectURL(url);
+
+      setStatus("Matrix sort export downloaded successfully.");
+    } catch (error) {
+      console.error("Matrix sort export failed:", error);
+      setStatus(`Matrix sort export failed: ${String(error)}`);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  // NEU: Vollständig im Frontend ausgeführter Export für transformierte Business Goals
+  const exportBusinessGoals = () => {
+    const transformedCards = cards.filter(card => card.source === "transformed");
+
+    if (transformedCards.length === 0) {
+      console.warn("Keine transformierten Business Goals zum Exportieren gefunden.");
+      alert("Es gibt noch keine transformierten Business Goals, die exportiert werden können.");
+      setStatus("No transformed business goals available for export.");
+      return;
+    }
+
+    setBusy(true);
+    setStatus("Exporting business goals transformation results...");
+
+    try {
+      downloadJson(transformedCards, `transformed-business-goals-${new Date().toISOString()}.json`);
+      setStatus("Business goals export downloaded successfully.");
+    } catch (error) {
+      console.error("Business goals export failed:", error);
+      setStatus(`Business goals export failed: ${String(error)}`);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const exportTransformTemplates = async () => {
+    if (cardsInMatrix.length === 0 || !workspaceId) {
+      setStatus("No quality requirements available for export.");
+      return;
+    }
+
+    setBusy(true);
+    setStatus("Exporting template transformation results...");
+
+    try {
+      const qualityRequirements = cardsInMatrix.filter(c => c.column === "qualityRequirements").map((card) => ({
+        driverId: card.id,
+        driverName: card.title,
+        description: card.description,
+      }));
+
+      const response = await fetch(`${API_BASE_URL}/api/workspace/export/transform-templates`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ workspace_id: workspaceId, quality_requirements: qualityRequirements }),
+      });
+
+      if (!response.ok) {
+        throw new Error(`Export failed: ${response.status} ${response.statusText}`);
+      }
+
+      const blob = await response.blob();
+      const contentDisposition = response.headers.get("Content-Disposition");
+      const filename = contentDisposition?.match(/filename="(.+)"/)?.[1] || "transform-templates-export.json";
+
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = filename;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      URL.revokeObjectURL(url);
+
+      setStatus("Template transformation export downloaded successfully.");
+    } catch (error) {
+      console.error("Template transformation export failed:", error);
+      setStatus(`Template transformation export failed: ${String(error)}`);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const exportQualityCheck = async () => {
+    if (cardsInMatrix.length === 0 || !workspaceId) {
+      setStatus("No quality check results available for export.");
+      return;
+    }
+
+    setBusy(true);
+    setStatus("Exporting quality check results...");
+
+    try {
+      const qualityAttributes = cardsInMatrix.filter(c => c.column === "qualityRequirements").map((card) => {
+        const template = card.template;
+        return {
+          driverId: card.id,
+          driverName: template.driverName || card.title,
+          status: template.status,
+          priority: template.priority,
+          supporter: template.supporter,
+          sponsor: template.sponsor,
+          author: template.author,
+          inspector: template.inspector,
+          environmentDescription: template.environmentDescription,
+          environmentQuantification: template.environmentQuantification,
+          stimulusDescription: template.stimulusDescription,
+          stimulusQuantification: template.stimulusQuantification,
+          responseDescription: template.responseDescription,
+          responseQuantification: template.responseQuantification
+        };
+      });
+
+      const response = await fetch(`${API_BASE_URL}/api/dic/export/quality-check`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          workspace_id: workspaceId,
+          quality_attributes: qualityAttributes,
+          driver_templates: cardsInMatrix.filter(c => c.column === "qualityRequirements").map(card => card.template)
+        }),
+      });
+
+      if (!response.ok) {
+        throw new Error(`Export failed: ${response.status} ${response.statusText}`);
+      }
+
+      const blob = await response.blob();
+      const contentDisposition = response.headers.get("Content-Disposition");
+      const filename = contentDisposition?.match(/filename="(.+)"/)?.[1] || "quality-check-export.json";
+
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = filename;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      URL.revokeObjectURL(url);
+
+      setStatus("Quality check export downloaded successfully.");
+    } catch (error) {
+      console.error("Quality check export failed:", error);
+      setStatus(`Quality check export failed: ${String(error)}`);
+    } finally {
+      setBusy(false);
+    }
+  };
+
   return (
     <div style={styles.appShell}>
       <header style={styles.header}>
@@ -442,6 +653,20 @@ function App() {
                   ... and {ragChunksTotal - ragChunks.length} more Chunks
                 </p>
               )}
+              {allChunks.length > 0 && (
+                <button
+                  type="button"
+                  style={{
+                    ...styles.primaryButton,
+                    marginTop: "10px",
+                    fontSize: "0.85rem",
+                    padding: "6px 12px",
+                  }}
+                  onClick={downloadAllChunks}
+                >
+                  Download all chunks as JSON
+                </button>
+              )}
             </div>
           )}
         </div>
@@ -472,14 +697,26 @@ function App() {
           <button type="button" style={styles.primaryButton} onClick={handleMatrixSort} disabled={busy || cards.length === 0}>
             Sort Architecture Drivers into Matrix
           </button>
+          <button type="button" style={styles.primaryButton} onClick={exportMatrixSort} disabled={busy || cards.length === 0}>
+            Export Matrix Sort
+          </button>
           <button type="button" style={styles.primaryButton} onClick={runBusinessGoalRewrite} disabled={busy || cardsInMatrix.length === 0}>
             Transform Business Goals to Requirements
+          </button>
+          <button type="button" style={styles.primaryButton} onClick={exportBusinessGoals} disabled={busy || cardsInMatrix.length === 0}>
+            Export Business Goals
           </button>
           <button type="button" style={styles.primaryButton} onClick={runQualityTemplateTransform} disabled={busy || cardsInMatrix.length === 0}>
             Transfer Quality Requirements to Driver Template
           </button>
+          <button type="button" style={styles.primaryButton} onClick={exportTransformTemplates} disabled={busy || cardsInMatrix.length === 0}>
+            Export Transform Templates
+          </button>
           <button type="button" style={styles.primaryButton} onClick={runQualityCheck} disabled={busy || cardsInMatrix.length === 0}>
             Run Quality Check
+          </button>
+          <button type="button" style={styles.primaryButton} onClick={exportQualityCheck} disabled={busy || cardsInMatrix.length === 0}>
+            Export Quality Check
           </button>
         </div>
       </SectionCard>

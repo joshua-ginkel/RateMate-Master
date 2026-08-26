@@ -185,12 +185,25 @@ class DICService:
                     "integrityRating": "N/A"
                 }
             
+            # Speichere die Quality Check Ergebnisse
+            self._persist_quality_check_results(workspace_id, result)
+            
             return result
             
         except Exception as ex:
             await self._log(f"ERROR: Quality Check failed: {str(ex)}")
             traceback.print_exc(file=sys.stdout)
             raise ex
+    
+    def _persist_quality_check_results(self, workspace_id: str, results: dict):
+        """Speichert die Quality Check Ergebnisse in einer JSON-Datei."""
+        import os
+        workspace_dir = os.path.join("workspaces", workspace_id)
+        os.makedirs(workspace_dir, exist_ok=True)
+        
+        results_path = os.path.join(workspace_dir, "quality_check_results.json")
+        with open(results_path, "w", encoding="utf-8") as f:
+            json.dump(results, f, ensure_ascii=False, indent=2)
 
     async def matrix_sort(self, workspace_id: str, drivers: list) -> list:
         await self._log("Matrix Sort: POST-request received")
@@ -205,6 +218,12 @@ class DICService:
             
             await self._log(f"Matrix Sort: Completed")
             print(f"[DIC] Matrix sort completed")
+            
+            # Speichere die Matrix Sort Ergebnisse
+            self.driver_service.persist_transformed_drivers(
+                workspace_id=workspace_id,
+                drivers=result
+            )
             
             return result
             
