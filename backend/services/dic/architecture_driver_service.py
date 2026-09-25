@@ -1,9 +1,7 @@
 import json
 import os
 
-# Importiere unseren neuen zentralen Manager
 from crew import ArchitectureDriverSchema
-from services.progress_service import progress_service
 
 
 class ArchitectureDriverService:

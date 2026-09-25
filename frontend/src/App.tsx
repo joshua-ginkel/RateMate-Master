@@ -692,7 +692,7 @@ function App() {
         />
       </SectionCard>
 
-      <SectionCard title="Transformer Actions">
+      <SectionCard title="DIC Actions">
         <div style={styles.actionRow}>
           <button type="button" style={styles.primaryButton} onClick={handleMatrixSort} disabled={busy || cards.length === 0}>
             Sort Architecture Drivers into Matrix

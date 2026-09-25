@@ -260,8 +260,8 @@ class AppCrewManager:
             verbose=True  # type: ignore
         )
 
-    def adequacy_crew(self) -> Crew:
-        """Checks the suitability of the architecture/implementation based on drivers & system documentation."""
+    """ def adequacy_crew(self) -> Crew:
+        ""Checks the suitability of the architecture/implementation based on drivers & system documentation.""
         return Crew(  # type: ignore
             agents=[
                 self.architect(),  # type: ignore
@@ -275,4 +275,4 @@ class AppCrewManager:
             ],
             process=Process.sequential,  # type: ignore
             verbose=True  # type: ignore
-        )
+        ) """

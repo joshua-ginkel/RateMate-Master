@@ -1,6 +1,8 @@
 Backend:
 
-Venv starten: .\venv\Scripts\Activate.ps1
+Venv starten: 
+  cd backend
+  .\venv\Scripts\Activate.ps1
 
 docker compose build
 
